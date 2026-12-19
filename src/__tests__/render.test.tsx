@@ -8,7 +8,7 @@ import { createSmallDemoProject } from '../utils/samplePresets';
 describe('App SSR render check', () => {
   it('renders App without throwing', () => {
     const html = renderToString(<App />);
-    expect(html).toContain('School Timetable Studio');
+    expect(html).toContain('Lighthouse International School');
     expect(html).toContain('M6');
     expect(html).toContain('H12');
   });

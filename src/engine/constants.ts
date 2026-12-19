@@ -23,7 +23,7 @@ export const SOLVER_DEFAULTS = {
 
 export const UNDO_STACK_LIMIT = 60;
 
-export const STORAGE_KEY = 'autotimetable_studio_project_v2';
+export const STORAGE_KEY = 'autotimetable_studio_project_v3';
 
 export const DEFAULT_DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 

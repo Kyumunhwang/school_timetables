@@ -298,11 +298,19 @@ export function createDefaultSchoolProject(): TimetableProject {
   const periodsPerDay = 7;
 
   const school: SchoolConfig = {
-    name: 'School Timetable Studio',
+    name: 'Lighthouse International School',
     daysPerWeek,
     dayNames: DEFAULT_DAY_NAMES.slice(0, daysPerWeek),
     periodsPerDay,
-    periods: buildPeriods(periodsPerDay, 3),
+    periods: [
+      { period: 0, label: '1', startTime: '08:55', endTime: '09:40', isBreakAfter: true },
+      { period: 1, label: '2', startTime: '10:10', endTime: '11:00', isBreakAfter: false },
+      { period: 2, label: '3', startTime: '11:05', endTime: '11:55', isBreakAfter: true },
+      { period: 3, label: '4', startTime: '12:45', endTime: '13:35', isBreakAfter: false },
+      { period: 4, label: '5', startTime: '13:40', endTime: '14:30', isBreakAfter: false },
+      { period: 5, label: '6', startTime: '14:40', endTime: '15:30', isBreakAfter: false },
+      { period: 6, label: '7', startTime: '15:35', endTime: '16:25', isBreakAfter: false },
+    ],
   };
 
   const classrooms: Classroom[] = [
