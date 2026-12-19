@@ -1,0 +1,155 @@
+export type TimeOffState = 'O' | '?' | 'X';
+
+export interface PeriodConfig {
+  period: number; // 0-based index
+  label: string;
+  startTime: string;
+  endTime: string;
+  /** If true, a break/lunch occurs AFTER this period; multi-period lessons cannot span across it. */
+  isBreakAfter?: boolean;
+}
+
+export interface SchoolConfig {
+  name: string;
+  daysPerWeek: number;
+  dayNames: string[];
+  periodsPerDay: number;
+  periods: PeriodConfig[];
+}
+
+export interface Subject {
+  id: string;
+  name: string;
+  short: string;
+  color: string;
+  defaultRoomId?: string;
+  maxPerDay: number;
+  preferMorning: boolean;
+  timeOff: TimeOffState[];
+}
+
+export interface DivisionGroup {
+  id: string;
+  divisionName: string; // e.g., "Group A/B" or "Gender"
+  name: string; // e.g., "A", "B"
+}
+
+export interface SchoolClass {
+  id: string;
+  name: string;
+  short: string;
+  homeroomTeacherId?: string;
+  groups: DivisionGroup[];
+  timeOff: TimeOffState[];
+}
+
+export interface Classroom {
+  id: string;
+  name: string;
+  short: string;
+  isSpecial: boolean;
+  capacity: number;
+  timeOff: TimeOffState[];
+}
+
+export interface Teacher {
+  id: string;
+  name: string;
+  short: string;
+  subjectIds: string[];
+  minPerDay: number;
+  maxPerDay: number;
+  maxGapsPerDay: number;
+  maxConsecutiveDays: number;
+  timeOff: TimeOffState[];
+}
+
+export interface ClassTarget {
+  classId: string;
+  groupId?: string; // undefined = whole class
+}
+
+export interface Lesson {
+  id: string;
+  subjectId: string;
+  teacherIds: string[];
+  classTargets: ClassTarget[];
+  /** Allowed classroom IDs. Empty = any available classroom (or homeroom). */
+  roomIds: string[];
+  countPerWeek: number;
+  length: 1 | 2 | 3;
+}
+
+export interface Card {
+  id: string;
+  lessonId: string;
+  instanceIndex: number;
+  /** null means unplaced (in tray) */
+  day: number | null;
+  period: number | null;
+  roomId: string | null;
+  isLocked: boolean;
+}
+
+export interface TimetableProject {
+  version: '1.0';
+  updatedAt: string;
+  school: SchoolConfig;
+  subjects: Subject[];
+  classes: SchoolClass[];
+  classrooms: Classroom[];
+  teachers: Teacher[];
+  lessons: Lesson[];
+  cards: Card[];
+}
+
+export type ConflictSeverity = 'hard' | 'soft';
+
+export interface ConflictItem {
+  id: string;
+  severity: ConflictSeverity;
+  type:
+    | 'teacher_clash'
+    | 'class_clash'
+    | 'room_clash'
+    | 'time_off_hard'
+    | 'consecutive_break'
+    | 'time_off_soft'
+    | 'subject_daily_limit'
+    | 'teacher_gap'
+    | 'teacher_daily_limit'
+    | 'morning_preference';
+  message: string;
+  day?: number;
+  period?: number;
+  cardIds: string[];
+}
+
+export type CellAvailability = 'available' | 'warning' | 'blocked';
+
+export interface CellEvaluation {
+  status: CellAvailability;
+  reasons: string[];
+  penaltyDelta: number;
+}
+
+export interface SolverProgress {
+  phase: 'preflight' | 'constructive' | 'repair' | 'annealing' | 'done' | 'failed';
+  placedCount: number;
+  totalCount: number;
+  hardConflicts: number;
+  softPenalty: number;
+  elapsedMs: number;
+  iteration: number;
+  message: string;
+}
+
+export interface SolverResult {
+  success: boolean;
+  cards: Card[];
+  progress: SolverProgress;
+  diagnostics: string[];
+}
+
+export type ViewMode = 'classes' | 'teachers' | 'classrooms' | 'individual';
+export type EntityTab = 'subjects' | 'classes' | 'classrooms' | 'teachers' | 'lessons';

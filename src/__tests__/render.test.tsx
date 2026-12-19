@@ -1,0 +1,28 @@
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it } from 'vitest';
+import App from '../App';
+import { PrintSheetView } from '../components/PrintSheetView';
+import { solveTimetable } from '../engine/solver';
+import { createSmallDemoProject } from '../utils/samplePresets';
+
+describe('App SSR render check', () => {
+  it('renders App without throwing', () => {
+    const html = renderToString(<App />);
+    expect(html).toContain('Harmony Middle School');
+  });
+
+  it('renders PrintSheetView for all classes, teachers, and classrooms', () => {
+    const proj = createSmallDemoProject();
+    const solved = solveTimetable(proj, { mode: 'test' });
+    const full = { ...proj, cards: solved.cards };
+
+    const classHtml = renderToString(<PrintSheetView project={full} target="classes" />);
+    expect((classHtml.match(/class="print-page"/g) ?? []).length).toBe(full.classes.length);
+
+    const teacherHtml = renderToString(<PrintSheetView project={full} target="teachers" />);
+    expect((teacherHtml.match(/class="print-page"/g) ?? []).length).toBe(full.teachers.length);
+
+    const roomHtml = renderToString(<PrintSheetView project={full} target="classrooms" />);
+    expect((roomHtml.match(/class="print-page"/g) ?? []).length).toBe(full.classrooms.length);
+  });
+});
