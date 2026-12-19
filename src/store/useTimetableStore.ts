@@ -17,7 +17,7 @@ import type {
   TimetableProject,
   ViewMode,
 } from '../types/timetable';
-import { createSmallDemoProject } from '../utils/samplePresets';
+import { createDefaultSchoolProject } from '../utils/samplePresets';
 
 interface TimetableStore {
   project: TimetableProject;
@@ -101,7 +101,7 @@ function loadInitialProject(): TimetableProject {
   } catch {
     // ignore storage errors
   }
-  return createSmallDemoProject();
+  return createDefaultSchoolProject();
 }
 
 function persistProject(project: TimetableProject): string {

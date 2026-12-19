@@ -285,3 +285,85 @@ export function createMediumSchoolProject(): TimetableProject {
     cards: syncCardsWithLessons(lessons, []),
   };
 }
+
+
+/**
+ * Custom School Preset requested by user:
+ * - Classes: M6, M7, M8, H9, H10, H11, H12 (short = name)
+ * - Classrooms: Room 202..208 (short = number), Computer Lab, B1, B2, Chapel, Science Lab, Gymnasium
+ * - Subjects: Korean, Math, English, Science, PE + Social Studies, Music, Fine Arts, Chinese, Great Book, International Relationship, CAPA, LTE, Devotions
+ */
+export function createDefaultSchoolProject(): TimetableProject {
+  const daysPerWeek = 5;
+  const periodsPerDay = 7;
+
+  const school: SchoolConfig = {
+    name: 'School Timetable Studio',
+    daysPerWeek,
+    dayNames: DEFAULT_DAY_NAMES.slice(0, daysPerWeek),
+    periodsPerDay,
+    periods: buildPeriods(periodsPerDay, 3),
+  };
+
+  const classrooms: Classroom[] = [
+    { id: 'r_202', name: 'Room 202', short: '202', isSpecial: false, capacity: 30, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 'r_203', name: 'Room 203', short: '203', isSpecial: false, capacity: 30, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 'r_204', name: 'Room 204', short: '204', isSpecial: false, capacity: 30, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 'r_205', name: 'Room 205', short: '205', isSpecial: false, capacity: 30, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 'r_206', name: 'Room 206', short: '206', isSpecial: false, capacity: 30, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 'r_207', name: 'Room 207', short: '207', isSpecial: false, capacity: 30, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 'r_208', name: 'Room 208', short: '208', isSpecial: false, capacity: 30, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 'r_pc', name: 'Computer Lab', short: 'PC', isSpecial: true, capacity: 30, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 'r_b1', name: 'B1', short: 'B1', isSpecial: true, capacity: 30, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 'r_b2', name: 'B2', short: 'B2', isSpecial: true, capacity: 30, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 'r_chapel', name: 'Chapel', short: 'Chapel', isSpecial: true, capacity: 120, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 'r_sci', name: 'Science Lab', short: 'Lab', isSpecial: true, capacity: 30, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 'r_gym', name: 'Gymnasium', short: 'Gym', isSpecial: true, capacity: 60, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+  ];
+
+  const subjects: Subject[] = [
+    { id: 's_kor', name: 'Korean', short: 'KOR', color: '#3B82F6', maxPerDay: 1, preferMorning: true, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 's_math', name: 'Mathematics', short: 'MAT', color: '#EF4444', maxPerDay: 1, preferMorning: true, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 's_eng', name: 'English', short: 'ENG', color: '#10B981', maxPerDay: 1, preferMorning: true, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 's_sci', name: 'Science', short: 'SCI', color: '#8B5CF6', defaultRoomId: 'r_sci', maxPerDay: 1, preferMorning: false, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 's_pe', name: 'Physical Ed', short: 'PE', color: '#F59E0B', defaultRoomId: 'r_gym', maxPerDay: 1, preferMorning: false, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 's_soc', name: 'Social Studies', short: 'SOC', color: '#06B6D4', maxPerDay: 1, preferMorning: false, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 's_mus', name: 'Music', short: 'MUS', color: '#EC4899', maxPerDay: 1, preferMorning: false, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 's_art', name: 'Fine Arts', short: 'ART', color: '#F97316', maxPerDay: 1, preferMorning: false, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 's_chn', name: 'Chinese', short: 'CHN', color: '#84CC16', maxPerDay: 1, preferMorning: false, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 's_gb', name: 'Great Book', short: 'GB', color: '#6366F1', maxPerDay: 1, preferMorning: false, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 's_ir', name: 'International Relationship', short: 'IR', color: '#14B8A6', maxPerDay: 1, preferMorning: false, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 's_capa', name: 'CAPA', short: 'CAPA', color: '#A855F7', maxPerDay: 1, preferMorning: false, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 's_lte', name: 'LTE', short: 'LTE', color: '#0EA5E9', maxPerDay: 1, preferMorning: false, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 's_dev', name: 'Devotions', short: 'DEV', color: '#D97706', defaultRoomId: 'r_chapel', maxPerDay: 1, preferMorning: true, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+  ];
+
+  const classNames = ['M6', 'M7', 'M8', 'H9', 'H10', 'H11', 'H12'];
+  const classes: SchoolClass[] = classNames.map((name) => ({
+    id: `c_${name.toLowerCase()}`,
+    name,
+    short: name,
+    groups: [],
+    timeOff: emptyTimeOff(daysPerWeek, periodsPerDay),
+  }));
+
+  const teachers: Teacher[] = [
+    { id: 't_kim', name: 'Kim Chul-soo', short: 'Kim', subjectIds: ['s_math'], minPerDay: 1, maxPerDay: 5, maxGapsPerDay: 1, maxConsecutiveDays: 5, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 't_lee', name: 'Lee Young-hee', short: 'Lee', subjectIds: ['s_kor'], minPerDay: 1, maxPerDay: 5, maxGapsPerDay: 1, maxConsecutiveDays: 5, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 't_park', name: 'Park Min-jun', short: 'Park', subjectIds: ['s_eng'], minPerDay: 1, maxPerDay: 5, maxGapsPerDay: 1, maxConsecutiveDays: 5, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 't_choi', name: 'Choi Ji-eun', short: 'Choi', subjectIds: ['s_sci'], minPerDay: 1, maxPerDay: 5, maxGapsPerDay: 1, maxConsecutiveDays: 5, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+    { id: 't_jung', name: 'Jung Woo-sung', short: 'Jung', subjectIds: ['s_pe'], minPerDay: 1, maxPerDay: 5, maxGapsPerDay: 1, maxConsecutiveDays: 5, timeOff: emptyTimeOff(daysPerWeek, periodsPerDay) },
+  ];
+
+  return {
+    version: '1.0',
+    updatedAt: new Date().toISOString(),
+    school,
+    subjects,
+    classes,
+    classrooms,
+    teachers,
+    lessons: [],
+    cards: [],
+  };
+}
