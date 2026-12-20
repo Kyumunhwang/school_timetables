@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
+import { toSlotIndex } from '../engine/slotUtils';
 import { evaluateCellForCard } from '../engine/validator';
 import { useTimetableStore } from '../store/useTimetableStore';
-import type { Card, CellEvaluation, Lesson } from '../types/timetable';
+import type { Card, CellEvaluation, FixedBlock, Lesson } from '../types/timetable';
+import { getContrastTextColor } from '../utils/colorUtils';
 import { LessonCardView } from './LessonCardView';
 
 interface GridCellProps {
@@ -9,6 +11,7 @@ interface GridCellProps {
   period: number;
   evaluation: CellEvaluation | null;
   cardsInCell: Card[];
+  fixedBlocksInCell?: FixedBlock[];
   lessonById: Map<string, Lesson>;
   selectedCardId: string | null;
   isBreakRight: boolean;
@@ -27,6 +30,7 @@ const GridCell: React.FC<GridCellProps> = React.memo(
     period,
     evaluation,
     cardsInCell,
+    fixedBlocksInCell = [],
     lessonById,
     selectedCardId,
     isBreakRight,
@@ -79,6 +83,31 @@ const GridCell: React.FC<GridCellProps> = React.memo(
           transition: 'background-color 0.08s',
         }}
       >
+        {fixedBlocksInCell.map((fb) => (
+          <div
+            key={fb.id}
+            title={`${fb.name} (Fixed Block)`}
+            style={{
+              flex: 1,
+              backgroundColor: fb.color,
+              color: getContrastTextColor(fb.color),
+              borderRadius: '4px',
+              padding: '2px 4px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: '11px',
+              fontWeight: 700,
+              border: '1px dashed rgba(15,23,42,0.35)',
+              opacity: 0.92,
+              userSelect: 'none',
+            }}
+          >
+            <span>{fb.short}</span>
+            <span style={{ fontSize: '8.5px', fontWeight: 500, opacity: 0.85 }}>FIXED</span>
+          </div>
+        ))}
         {cardsInCell.map((c) => {
           const lesson = lessonById.get(c.lessonId);
           if (!lesson) return null;
@@ -303,6 +332,15 @@ export const TimetableGrid: React.FC = () => {
                   return false;
                 });
 
+                const slot = toSlotIndex(dIdx, pIdx, school.periodsPerDay);
+                const fixedInCell = targetClass
+                  ? (project.fixedBlocks ?? []).filter(
+                      (fb) =>
+                        fb.slots.includes(slot) &&
+                        (fb.classIds.length === 0 || fb.classIds.includes(targetClass.id))
+                    )
+                  : [];
+
                 const evalRes = cellEvaluations.get(`${dIdx}:${pIdx}`) ?? null;
                 return (
                   <GridCell
@@ -311,6 +349,7 @@ export const TimetableGrid: React.FC = () => {
                     period={pIdx}
                     evaluation={evalRes}
                     cardsInCell={matching}
+                    fixedBlocksInCell={fixedInCell}
                     lessonById={lessonById}
                     selectedCardId={selectedCardId}
                     isBreakRight={false}
@@ -484,6 +523,18 @@ export const TimetableGrid: React.FC = () => {
                     return c.roomId === row.id;
                   });
 
+                  const slot = toSlotIndex(dIdx, pIdx, school.periodsPerDay);
+                  const fixedInCell = (project.fixedBlocks ?? []).filter((fb) => {
+                    if (!fb.slots.includes(slot)) return false;
+                    if (viewMode === 'classes') {
+                      return fb.classIds.length === 0 || fb.classIds.includes(row.id);
+                    }
+                    if (viewMode === 'classrooms') {
+                      return fb.roomId === row.id;
+                    }
+                    return false;
+                  });
+
                   const evalRes = cellEvaluations.get(`${dIdx}:${pIdx}`) ?? null;
                   const isEndOrBreak =
                     pIdx === school.periodsPerDay - 1 || Boolean(pCfg.isBreakAfter);
@@ -495,6 +546,7 @@ export const TimetableGrid: React.FC = () => {
                       period={pIdx}
                       evaluation={evalRes}
                       cardsInCell={matching}
+                      fixedBlocksInCell={fixedInCell}
                       lessonById={lessonById}
                       selectedCardId={selectedCardId}
                       isBreakRight={isEndOrBreak}

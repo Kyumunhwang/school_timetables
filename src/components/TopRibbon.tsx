@@ -8,6 +8,7 @@ import {
   Download,
   Eraser,
   FilePlus2,
+  FileText,
   FolderOpen,
   LayoutGrid,
   Play,
@@ -23,6 +24,7 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
+import manualMarkdown from '../../USER_MANUAL.md?raw';
 import { useTimetableStore } from '../store/useTimetableStore';
 import {
   exportTimetableToCsv,
@@ -200,6 +202,19 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
               </div>
             )}
           </div>
+          <button
+            className="btn"
+            title="Download Detailed User Manual (Markdown)"
+            onClick={() =>
+              triggerFileDownload(
+                'AutoTimetable_Studio_Manual.md',
+                manualMarkdown,
+                'text/markdown;charset=utf-8'
+              )
+            }
+          >
+            <FileText size={14} /> Manual
+          </button>
         </div>
         <div className="ribbon-label">File &amp; Export</div>
       </div>
@@ -224,6 +239,13 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
           </button>
           <button className="btn" onClick={() => setActiveEntityModal('lessons')}>
             <TableProperties size={14} /> Lessons
+          </button>
+          <button
+            className="btn"
+            title="Configure Fixed Blocks (LTE, CA) & Elective Blocks (H9-H12)"
+            onClick={() => setActiveEntityModal('rules')}
+          >
+            <Sliders size={14} /> Semester Rules
           </button>
         </div>
         <div className="ribbon-label">Data &amp; Constraints</div>

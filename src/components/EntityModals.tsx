@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { Plus, Trash2, X } from 'lucide-react';
+import { Lock, Plus, Trash2, X } from 'lucide-react';
 import { createId } from '../engine/cardSync';
 import { DEFAULT_DAY_NAMES, SUBJECT_COLOR_PALETTE } from '../engine/constants';
-import { getTotalSlots } from '../engine/slotUtils';
+import { getTotalSlots, normalizeTimeOff, toSlotIndex } from '../engine/slotUtils';
 import { useTimetableStore } from '../store/useTimetableStore';
-import type { Lesson } from '../types/timetable';
+import type { ElectiveBlock, FixedBlock, Lesson } from '../types/timetable';
 import { TimeOffMatrix } from './TimeOffMatrix';
 
 export const EntityModals: React.FC = () => {
@@ -23,10 +23,16 @@ export const EntityModals: React.FC = () => {
   const deleteTeacher = useTimetableStore((s) => s.deleteTeacher);
   const upsertLesson = useTimetableStore((s) => s.upsertLesson);
   const deleteLesson = useTimetableStore((s) => s.deleteLesson);
+  const upsertFixedBlock = useTimetableStore((s) => s.upsertFixedBlock);
+  const deleteFixedBlock = useTimetableStore((s) => s.deleteFixedBlock);
+  const upsertElectiveBlock = useTimetableStore((s) => s.upsertElectiveBlock);
+  const deleteElectiveBlock = useTimetableStore((s) => s.deleteElectiveBlock);
   const updateEntityTimeOff = useTimetableStore((s) => s.updateEntityTimeOff);
+  const preScheduleTeacher = useTimetableStore((s) => s.preScheduleTeacher);
 
   const [selectedTimeOffId, setSelectedTimeOffId] = useState<string | null>(null);
   const [warningMsg, setWarningMsg] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
 
   // Quick-add form states
   const [subjName, setSubjName] = useState('');
@@ -50,6 +56,13 @@ export const EntityModals: React.FC = () => {
   const [lessonRoomId, setLessonRoomId] = useState('');
   const [lessonCount, setLessonCount] = useState(3);
   const [lessonLength, setLessonLength] = useState<1 | 2 | 3>(1);
+  const [lessonElectiveId, setLessonElectiveId] = useState('');
+
+  const [fbName, setFbName] = useState('');
+  const [fbShort, setFbShort] = useState('');
+  const [fbColor, setFbColor] = useState('#64748B');
+
+  const [ebName, setEbName] = useState('');
 
   if (!activeModal) return null;
 
@@ -58,6 +71,7 @@ export const EntityModals: React.FC = () => {
   const closeModal = () => {
     setSelectedTimeOffId(null);
     setWarningMsg(null);
+    setInfoMsg(null);
     setActiveModal(null);
   };
 
@@ -83,7 +97,11 @@ export const EntityModals: React.FC = () => {
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <span style={{ textTransform: 'capitalize' }}>
-            {activeModal === 'school' ? 'School & Bell Schedule Setup' : `Manage ${activeModal}`}
+            {activeModal === 'school'
+              ? 'School & Bell Schedule Setup'
+              : activeModal === 'rules'
+                ? 'Semester Rules: Fixed Blocks (LTE / CA) & Elective Blocks'
+                : `Manage ${activeModal}`}
           </span>
           <button className="btn" style={{ padding: '2px 6px' }} onClick={closeModal}>
             <X size={15} />
@@ -104,6 +122,21 @@ export const EntityModals: React.FC = () => {
               }}
             >
               {warningMsg}
+            </div>
+          )}
+          {infoMsg && (
+            <div
+              style={{
+                marginBottom: '10px',
+                padding: '8px 10px',
+                background: '#dcfce7',
+                border: '1px solid #16a34a',
+                borderRadius: '5px',
+                color: '#166534',
+                fontSize: '12px',
+              }}
+            >
+              {infoMsg}
             </div>
           )}
 
@@ -602,52 +635,117 @@ export const EntityModals: React.FC = () => {
                   <tr>
                     <th>Name</th>
                     <th>Short</th>
+                    <th>Available Days</th>
                     <th>Max/Day</th>
-                    <th>Max Gaps/Day</th>
+                    <th>Max Gaps</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {project.teachers.map((t) => (
-                    <tr key={t.id}>
-                      <td>{t.name}</td>
-                      <td><strong>{t.short}</strong></td>
-                      <td>
-                        <input
-                          className="input"
-                          type="number"
-                          min={1}
-                          max={12}
-                          style={{ width: '55px' }}
-                          value={t.maxPerDay}
-                          onChange={(e) =>
-                            upsertTeacher({ ...t, maxPerDay: Number(e.target.value) || 5 })
-                          }
-                        />
-                      </td>
-                      <td>
-                        <input
-                          className="input"
-                          type="number"
-                          min={0}
-                          max={6}
-                          style={{ width: '55px' }}
-                          value={t.maxGapsPerDay}
-                          onChange={(e) =>
-                            upsertTeacher({ ...t, maxGapsPerDay: Number(e.target.value) || 0 })
-                          }
-                        />
-                      </td>
-                      <td style={{ display: 'flex', gap: '6px' }}>
-                        <button className="btn" onClick={() => setSelectedTimeOffId(t.id)}>
-                          Time off
-                        </button>
-                        <button className="btn btn-danger" onClick={() => deleteTeacher(t.id)}>
-                          <Trash2 size={13} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
+                  {project.teachers.map((t) => {
+                    const normTo = normalizeTimeOff(t.timeOff, totalSlots);
+                    return (
+                      <tr key={t.id}>
+                        <td>{t.name}</td>
+                        <td><strong>{t.short}</strong></td>
+                        <td>
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                            {project.school.dayNames
+                              .slice(0, project.school.daysPerWeek)
+                              .map((dName, dIdx) => {
+                                let hasAvail = false;
+                                for (let p = 0; p < project.school.periodsPerDay; p++) {
+                                  if (normTo[toSlotIndex(dIdx, p, project.school.periodsPerDay)] !== 'X') {
+                                    hasAvail = true;
+                                    break;
+                                  }
+                                }
+                                return (
+                                  <label
+                                    key={dIdx}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '2px',
+                                      fontSize: '11px',
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={hasAvail}
+                                      onChange={(e) => {
+                                        const next = [...normTo];
+                                        const val = e.target.checked ? 'O' : 'X';
+                                        for (let p = 0; p < project.school.periodsPerDay; p++) {
+                                          next[toSlotIndex(dIdx, p, project.school.periodsPerDay)] = val;
+                                        }
+                                        updateEntityTimeOff('teacher', t.id, next);
+                                      }}
+                                    />
+                                    {dName}
+                                  </label>
+                                );
+                              })}
+                          </div>
+                        </td>
+                        <td>
+                          <input
+                            className="input"
+                            type="number"
+                            min={1}
+                            max={12}
+                            style={{ width: '52px' }}
+                            value={t.maxPerDay}
+                            onChange={(e) =>
+                              upsertTeacher({ ...t, maxPerDay: Number(e.target.value) || 5 })
+                            }
+                          />
+                        </td>
+                        <td>
+                          <input
+                            className="input"
+                            type="number"
+                            min={0}
+                            max={6}
+                            style={{ width: '52px' }}
+                            value={t.maxGapsPerDay}
+                            onChange={(e) =>
+                              upsertTeacher({ ...t, maxGapsPerDay: Number(e.target.value) || 0 })
+                            }
+                          />
+                        </td>
+                        <td style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                          <button className="btn" onClick={() => setSelectedTimeOffId(t.id)}>
+                            Time off
+                          </button>
+                          <button
+                            className="btn btn-primary"
+                            title="Pre-schedule this teacher's lessons first and lock them"
+                            onClick={() => {
+                              const res = preScheduleTeacher(t.id);
+                              if (res.success) {
+                                setWarningMsg(null);
+                                setInfoMsg(
+                                  `${t.name}: Pre-scheduled ${res.placedCount}/${res.totalTeacherCards} card(s) and locked. Click Generate to schedule remaining teachers.`
+                                );
+                              } else {
+                                setInfoMsg(null);
+                                setWarningMsg(
+                                  `${t.name}: Placed ${res.placedCount}/${res.totalTeacherCards} card(s). ${res.diagnostics[0] ?? ''}`
+                                );
+                              }
+                            }}
+                          >
+                            <Lock size={12} /> Pre-Schedule &amp; Lock
+                          </button>
+                          <button className="btn btn-danger" onClick={() => deleteTeacher(t.id)}>
+                            <Trash2 size={13} />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
 
@@ -737,6 +835,19 @@ export const EntityModals: React.FC = () => {
                   <option value={2}>Double (2P)</option>
                   <option value={3}>Triple (3P)</option>
                 </select>
+                <select
+                  className="select"
+                  value={lessonElectiveId}
+                  onChange={(e) => setLessonElectiveId(e.target.value)}
+                  title="Assign to an Elective Block (allows parallel co-scheduling)"
+                >
+                  <option value="">Regular Lesson</option>
+                  {(project.electiveBlocks ?? []).map((eb) => (
+                    <option key={eb.id} value={eb.id}>
+                      Elective: {eb.name}
+                    </option>
+                  ))}
+                </select>
                 <button
                   className="btn btn-primary"
                   onClick={() => {
@@ -756,6 +867,7 @@ export const EntityModals: React.FC = () => {
                       roomIds: lessonRoomId ? [lessonRoomId] : [],
                       countPerWeek: lessonCount,
                       length: lessonLength,
+                      electiveBlockId: lessonElectiveId || undefined,
                     };
                     upsertLesson(newLesson);
                   }}
@@ -773,6 +885,7 @@ export const EntityModals: React.FC = () => {
                     <th>Room</th>
                     <th>Count / Wk</th>
                     <th>Length</th>
+                    <th>Mode</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
@@ -791,6 +904,9 @@ export const EntityModals: React.FC = () => {
                             .map((id) => project.classrooms.find((r) => r.id === id)?.short ?? id)
                             .join(', ')
                         : 'Any';
+                    const eb = l.electiveBlockId
+                      ? (project.electiveBlocks ?? []).find((x) => x.id === l.electiveBlockId)
+                      : undefined;
 
                     return (
                       <tr key={l.id}>
@@ -816,6 +932,11 @@ export const EntityModals: React.FC = () => {
                         </td>
                         <td>{l.length}P</td>
                         <td>
+                          <span style={{ fontSize: '11px', color: eb ? '#2563eb' : '#64748b', fontWeight: eb ? 600 : 400 }}>
+                            {eb ? eb.name : 'Regular'}
+                          </span>
+                        </td>
+                        <td>
                           <button className="btn btn-danger" onClick={() => deleteLesson(l.id)}>
                             <Trash2 size={13} />
                           </button>
@@ -825,6 +946,278 @@ export const EntityModals: React.FC = () => {
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {/* SEMESTER RULES: FIXED BLOCKS & ELECTIVE BLOCKS */}
+          {activeModal === 'rules' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              {/* Section 1: Fixed Blocks (LTE, CA) */}
+              <section style={{ border: '1px solid #cbd5e1', borderRadius: '6px', padding: '12px', background: '#f8fafc' }}>
+                <h3 style={{ margin: '0 0 8px 0', fontSize: '13.5px' }}>
+                  1. Fixed School / Grade Blocks (e.g. LTE, CA — Blocks Regular Lessons &amp; Displays on Grid/Print)
+                </h3>
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <input
+                    className="input"
+                    placeholder="Block Name (e.g. LTE)"
+                    value={fbName}
+                    onChange={(e) => setFbName(e.target.value)}
+                  />
+                  <input
+                    className="input"
+                    placeholder="Short (e.g. LTE)"
+                    style={{ width: '85px' }}
+                    value={fbShort}
+                    onChange={(e) => setFbShort(e.target.value)}
+                  />
+                  <input
+                    type="color"
+                    value={fbColor}
+                    onChange={(e) => setFbColor(e.target.value)}
+                    title="Block Color"
+                  />
+                  <button
+                    className="btn btn-primary"
+                    onClick={() => {
+                      if (!fbName.trim() || !fbShort.trim()) {
+                        setWarningMsg('Fixed Block Name and Short are required.');
+                        return;
+                      }
+                      setWarningMsg(null);
+                      const nb: FixedBlock = {
+                        id: createId('fb'),
+                        name: fbName.trim(),
+                        short: fbShort.trim(),
+                        color: fbColor,
+                        classIds: [],
+                        slots: [],
+                      };
+                      upsertFixedBlock(nb);
+                      setFbName('');
+                      setFbShort('');
+                    }}
+                  >
+                    <Plus size={14} /> Add Fixed Block
+                  </button>
+                </div>
+
+                {(project.fixedBlocks ?? []).map((fb) => (
+                  <div
+                    key={fb.id}
+                    style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '10px', marginBottom: '10px' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{ display: 'inline-block', width: '14px', height: '14px', borderRadius: '3px', backgroundColor: fb.color }} />
+                        <strong>{fb.name}</strong> ({fb.short})
+                        <select
+                          className="select"
+                          value={fb.roomId ?? ''}
+                          onChange={(e) =>
+                            upsertFixedBlock({ ...fb, roomId: e.target.value || undefined })
+                          }
+                        >
+                          <option value="">Each Homeroom / Unspecified</option>
+                          {project.classrooms.map((r) => (
+                            <option key={r.id} value={r.id}>
+                              Room: {r.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <button className="btn btn-danger" onClick={() => deleteFixedBlock(fb.id)}>
+                        <Trash2 size={13} /> Delete
+                      </button>
+                    </div>
+
+                    <div style={{ fontSize: '11.5px', marginBottom: '8px', display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                      <strong>Target Classes:</strong>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                        <input
+                          type="checkbox"
+                          checked={fb.classIds.length === 0}
+                          onChange={(e) =>
+                            upsertFixedBlock({
+                              ...fb,
+                              classIds: e.target.checked ? [] : project.classes.map((c) => c.id),
+                            })
+                          }
+                        />
+                        All Classes
+                      </label>
+                      {fb.classIds.length > 0 &&
+                        project.classes.map((c) => (
+                          <label key={c.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                            <input
+                              type="checkbox"
+                              checked={fb.classIds.includes(c.id)}
+                              onChange={(e) => {
+                                const next = e.target.checked
+                                  ? [...fb.classIds, c.id]
+                                  : fb.classIds.filter((id) => id !== c.id);
+                                upsertFixedBlock({ ...fb, classIds: next });
+                              }}
+                            />
+                            {c.short}
+                          </label>
+                        ))}
+                    </div>
+
+                    <table className="data-table" style={{ textAlign: 'center' }}>
+                      <thead>
+                        <tr>
+                          <th style={{ width: '60px' }}>Period</th>
+                          {project.school.dayNames.slice(0, project.school.daysPerWeek).map((d, dIdx) => (
+                            <th key={dIdx} style={{ textAlign: 'center' }}>{d}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {project.school.periods.slice(0, project.school.periodsPerDay).map((pCfg, pIdx) => (
+                          <tr key={pIdx}>
+                            <th style={{ textAlign: 'center' }}>P{pCfg.label}</th>
+                            {Array.from({ length: project.school.daysPerWeek }).map((_, dIdx) => {
+                              const slot = toSlotIndex(dIdx, pIdx, project.school.periodsPerDay);
+                              const active = fb.slots.includes(slot);
+                              return (
+                                <td
+                                  key={dIdx}
+                                  onClick={() => {
+                                    const nextSlots = active
+                                      ? fb.slots.filter((s) => s !== slot)
+                                      : [...fb.slots, slot];
+                                    upsertFixedBlock({ ...fb, slots: nextSlots });
+                                  }}
+                                  style={{
+                                    cursor: 'pointer',
+                                    textAlign: 'center',
+                                    fontWeight: 700,
+                                    backgroundColor: active ? fb.color : '#ffffff',
+                                    color: active ? '#ffffff' : '#94a3b8',
+                                  }}
+                                >
+                                  {active ? fb.short : '·'}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+              </section>
+
+              {/* Section 2: Elective Blocks (H9-H12) */}
+              <section style={{ border: '1px solid #cbd5e1', borderRadius: '6px', padding: '12px', background: '#f8fafc' }}>
+                <h3 style={{ margin: '0 0 8px 0', fontSize: '13.5px' }}>
+                  2. Elective Blocks (e.g. H9–H12 Parallel Electives — Reserves Slots &amp; Allows Simultaneous Courses)
+                </h3>
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', alignItems: 'center' }}>
+                  <input
+                    className="input"
+                    placeholder="Elective Block Name (e.g. HS Electives)"
+                    value={ebName}
+                    onChange={(e) => setEbName(e.target.value)}
+                  />
+                  <button
+                    className="btn btn-primary"
+                    onClick={() => {
+                      if (!ebName.trim()) {
+                        setWarningMsg('Elective Block Name is required.');
+                        return;
+                      }
+                      setWarningMsg(null);
+                      const neb: ElectiveBlock = {
+                        id: createId('eb'),
+                        name: ebName.trim(),
+                        classIds: [],
+                        slots: [],
+                      };
+                      upsertElectiveBlock(neb);
+                      setEbName('');
+                    }}
+                  >
+                    <Plus size={14} /> Add Elective Block
+                  </button>
+                </div>
+
+                {(project.electiveBlocks ?? []).map((eb) => (
+                  <div
+                    key={eb.id}
+                    style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '10px', marginBottom: '10px' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                      <strong>{eb.name}</strong>
+                      <button className="btn btn-danger" onClick={() => deleteElectiveBlock(eb.id)}>
+                        <Trash2 size={13} /> Delete
+                      </button>
+                    </div>
+
+                    <div style={{ fontSize: '11.5px', marginBottom: '8px', display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                      <strong>Participating Classes:</strong>
+                      {project.classes.map((c) => (
+                        <label key={c.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                          <input
+                            type="checkbox"
+                            checked={eb.classIds.includes(c.id)}
+                            onChange={(e) => {
+                              const next = e.target.checked
+                                ? [...eb.classIds, c.id]
+                                : eb.classIds.filter((id) => id !== c.id);
+                              upsertElectiveBlock({ ...eb, classIds: next });
+                            }}
+                          />
+                          {c.short}
+                        </label>
+                      ))}
+                    </div>
+
+                    <table className="data-table" style={{ textAlign: 'center' }}>
+                      <thead>
+                        <tr>
+                          <th style={{ width: '60px' }}>Period</th>
+                          {project.school.dayNames.slice(0, project.school.daysPerWeek).map((d, dIdx) => (
+                            <th key={dIdx} style={{ textAlign: 'center' }}>{d}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {project.school.periods.slice(0, project.school.periodsPerDay).map((pCfg, pIdx) => (
+                          <tr key={pIdx}>
+                            <th style={{ textAlign: 'center' }}>P{pCfg.label}</th>
+                            {Array.from({ length: project.school.daysPerWeek }).map((_, dIdx) => {
+                              const slot = toSlotIndex(dIdx, pIdx, project.school.periodsPerDay);
+                              const active = eb.slots.includes(slot);
+                              return (
+                                <td
+                                  key={dIdx}
+                                  onClick={() => {
+                                    const nextSlots = active
+                                      ? eb.slots.filter((s) => s !== slot)
+                                      : [...eb.slots, slot];
+                                    upsertElectiveBlock({ ...eb, slots: nextSlots });
+                                  }}
+                                  style={{
+                                    cursor: 'pointer',
+                                    textAlign: 'center',
+                                    fontWeight: 700,
+                                    backgroundColor: active ? '#dbeafe' : '#ffffff',
+                                    color: active ? '#1d4ed8' : '#94a3b8',
+                                  }}
+                                >
+                                  {active ? 'ELEC' : '·'}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+              </section>
             </div>
           )}
         </div>

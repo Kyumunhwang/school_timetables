@@ -1,12 +1,17 @@
 import { create } from 'zustand';
 import { removeEntityWithIntegrity, syncCardsWithLessons } from '../engine/cardSync';
+import { applyDoublePeriodSuggestions } from '../engine/doublePeriodAdvisor';
+import { preScheduleTeacher, type PreScheduleResult } from '../engine/preScheduleTeacher';
 import { STORAGE_KEY, UNDO_STACK_LIMIT } from '../engine/constants';
 import { normalizeTimeOff } from '../engine/slotUtils';
 import { validateTimetable, type ValidationSummary } from '../engine/validator';
 import type {
   Card,
   Classroom,
+  DoublePeriodSuggestion,
+  ElectiveBlock,
   EntityTab,
+  FixedBlock,
   Lesson,
   SchoolClass,
   SchoolConfig,
@@ -65,6 +70,10 @@ interface TimetableStore {
   deleteTeacher: (id: string) => void;
   upsertLesson: (lesson: Lesson) => void;
   deleteLesson: (id: string) => void;
+  upsertFixedBlock: (block: FixedBlock) => void;
+  deleteFixedBlock: (id: string) => void;
+  upsertElectiveBlock: (block: ElectiveBlock) => void;
+  deleteElectiveBlock: (id: string) => void;
   updateEntityTimeOff: (
     entityType: 'subject' | 'class' | 'classroom' | 'teacher',
     id: string,
@@ -79,6 +88,8 @@ interface TimetableStore {
   clearUnlockedCards: (includeLocked?: boolean) => void;
   unlockAllCards: () => void;
   applySolvedCards: (cards: Card[]) => void;
+  applyDoublePeriodSuggestions: (suggestions: DoublePeriodSuggestion[]) => TimetableProject;
+  preScheduleTeacher: (teacherId: string) => PreScheduleResult;
 
   // Solver state
   setSolverRunning: (running: boolean, progress?: SolverProgress | null, diagnostics?: string[]) => void;
@@ -315,6 +326,41 @@ export const useTimetableStore = create<TimetableStore>((set, get) => {
       commitProject({ ...project, lessons, cards });
     },
 
+    upsertFixedBlock: (block) => {
+      const { project } = get();
+      const current = project.fixedBlocks ?? [];
+      const exists = current.some((b) => b.id === block.id);
+      const fixedBlocks = exists
+        ? current.map((b) => (b.id === block.id ? block : b))
+        : [...current, block];
+      commitProject({ ...project, fixedBlocks });
+    },
+
+    deleteFixedBlock: (id) => {
+      const { project } = get();
+      const fixedBlocks = (project.fixedBlocks ?? []).filter((b) => b.id !== id);
+      commitProject({ ...project, fixedBlocks });
+    },
+
+    upsertElectiveBlock: (block) => {
+      const { project } = get();
+      const current = project.electiveBlocks ?? [];
+      const exists = current.some((b) => b.id === block.id);
+      const electiveBlocks = exists
+        ? current.map((b) => (b.id === block.id ? block : b))
+        : [...current, block];
+      commitProject({ ...project, electiveBlocks });
+    },
+
+    deleteElectiveBlock: (id) => {
+      const { project } = get();
+      const electiveBlocks = (project.electiveBlocks ?? []).filter((b) => b.id !== id);
+      const lessons = project.lessons.map((l) =>
+        l.electiveBlockId === id ? { ...l, electiveBlockId: undefined } : l
+      );
+      commitProject({ ...project, electiveBlocks, lessons });
+    },
+
     updateEntityTimeOff: (entityType, id, timeOff) => {
       const { project } = get();
       if (entityType === 'subject') {
@@ -408,6 +454,21 @@ export const useTimetableStore = create<TimetableStore>((set, get) => {
     applySolvedCards: (cards) => {
       const { project } = get();
       commitProject({ ...project, cards });
+    },
+
+    applyDoublePeriodSuggestions: (suggestions) => {
+      const updated = applyDoublePeriodSuggestions(get().project, suggestions);
+      commitProject(updated, true);
+      return updated;
+    },
+
+    preScheduleTeacher: (teacherId) => {
+      const current = get().project;
+      const res = preScheduleTeacher(current, teacherId);
+      if (res.placedCount > 0) {
+        commitProject({ ...current, cards: res.cards }, true);
+      }
+      return res;
     },
 
     setSolverRunning: (isSolving, solverProgress, solverDiagnostics) =>

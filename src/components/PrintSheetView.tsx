@@ -1,4 +1,5 @@
 import React from 'react';
+import { toSlotIndex } from '../engine/slotUtils';
 import type { Card, Lesson, TimetableProject } from '../types/timetable';
 import { getContrastTextColor } from '../utils/colorUtils';
 
@@ -78,8 +79,36 @@ export const PrintSheetView: React.FC<PrintSheetViewProps> = ({ project, target 
                       return c.roomId === item.id;
                     });
 
+                    const slot = toSlotIndex(dIdx, pIdx, school.periodsPerDay);
+                    const fixedInCell = (project.fixedBlocks ?? []).filter((fb) => {
+                      if (!fb.slots.includes(slot)) return false;
+                      if (target === 'classes') {
+                        return fb.classIds.length === 0 || fb.classIds.includes(item.id);
+                      }
+                      if (target === 'classrooms') {
+                        return fb.roomId === item.id;
+                      }
+                      return false;
+                    });
+
                     return (
                       <td key={dIdx} className="print-slot-cell">
+                        {fixedInCell.map((fb) => (
+                          <div
+                            key={fb.id}
+                            className="print-lesson-box"
+                            style={{
+                              backgroundColor: fb.color,
+                              color: getContrastTextColor(fb.color),
+                              borderStyle: 'dashed',
+                            }}
+                          >
+                            <div style={{ fontWeight: 700, fontSize: '12px' }}>{fb.short}</div>
+                            <div style={{ fontSize: '10px', opacity: 0.92 }}>
+                              {fb.name}
+                            </div>
+                          </div>
+                        ))}
                         {matching.map((card) => {
                           const lesson = lessonById.get(card.lessonId)!;
                           const subj = subjectById.get(lesson.subjectId);

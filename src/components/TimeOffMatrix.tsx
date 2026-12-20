@@ -57,13 +57,25 @@ export const TimeOffMatrix: React.FC<TimeOffMatrixProps> = ({
     onChange(next);
   };
 
+  const setAll = (state: TimeOffState) => {
+    onChange(new Array(totalSlots).fill(state));
+  };
+
   return (
     <div style={{ marginTop: '12px', padding: '10px', background: '#f8fafc', borderRadius: '6px', border: '1px solid #cbd5e1' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
         <strong style={{ fontSize: '12.5px' }}>Time-Off Matrix: {title}</strong>
-        <span style={{ fontSize: '11px', color: '#64748b' }}>
-          Click cell or Day/Period header to cycle: O (Available) → ? (Avoid) → X (Forbidden)
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+          <button type="button" className="btn" style={{ padding: '2px 8px', fontSize: '11px' }} onClick={() => setAll('O')}>
+            All O
+          </button>
+          <button type="button" className="btn btn-danger" style={{ padding: '2px 8px', fontSize: '11px' }} onClick={() => setAll('X')}>
+            All X
+          </button>
+          <span style={{ fontSize: '11px', color: '#64748b' }}>
+            Click cell or header: O → ? → X
+          </span>
+        </div>
       </div>
 
       <table className="data-table" style={{ textAlign: 'center' }}>

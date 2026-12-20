@@ -25,6 +25,7 @@ export interface CompiledCard {
   classTargets: CompiledClassTarget[];
   allowedRoomIndices: number[];
   length: 1 | 2 | 3;
+  electiveBlockIdx: number; // -1 for regular lesson, >= 0 for elective block lesson
   isLocked: boolean;
   fixedDay: number | null;
   fixedPeriod: number | null;
@@ -126,6 +127,50 @@ export function compileContext(project: TimetableProject): CompiledContext {
     subjectTimeOff.set(encodeTimeOff(s.timeOff, totalSlots), idx * totalSlots);
   });
 
+  // Compile FixedBlocks into classTimeOff (2 = X) and roomTimeOff (2 = X)
+  const fixedBlocks = project.fixedBlocks ?? [];
+  for (const fb of fixedBlocks) {
+    const targetClassIndices =
+      fb.classIds.length === 0
+        ? classes.map((_, idx) => idx)
+        : fb.classIds
+            .map((cid) => classIndexById.get(cid))
+            .filter((i): i is number => i !== undefined);
+
+    for (const s of fb.slots) {
+      if (s < 0 || s >= totalSlots) continue;
+      for (const cIdx of targetClassIndices) {
+        classTimeOff[cIdx * totalSlots + s] = 2;
+      }
+      if (fb.roomId) {
+        const rIdx = roomIndexById.get(fb.roomId);
+        if (rIdx !== undefined) {
+          roomTimeOff[rIdx * totalSlots + s] = 2;
+        }
+      }
+    }
+  }
+
+  // Compile ElectiveBlocks
+  const electiveBlocks = project.electiveBlocks ?? [];
+  const electiveIndexById = new Map<string, number>();
+  const electiveSlotSetByIdx: Set<number>[] = [];
+  const classElectiveReservedSlots: Set<number>[] = classes.map(() => new Set<number>());
+
+  electiveBlocks.forEach((eb, idx) => {
+    electiveIndexById.set(eb.id, idx);
+    const sSet = new Set(eb.slots);
+    electiveSlotSetByIdx.push(sSet);
+    for (const cid of eb.classIds) {
+      const cIdx = classIndexById.get(cid);
+      if (cIdx !== undefined) {
+        for (const s of eb.slots) {
+          classElectiveReservedSlots[cIdx].add(s);
+        }
+      }
+    }
+  });
+
   const compiledCards: CompiledCard[] = [];
 
   cards.forEach((card: Card) => {
@@ -155,6 +200,10 @@ export function compileContext(project: TimetableProject): CompiledContext {
             .filter((i): i is number => i !== undefined)
         : classrooms.map((_, idx) => idx);
 
+    const electiveBlockIdx = lesson.electiveBlockId
+      ? electiveIndexById.get(lesson.electiveBlockId) ?? -1
+      : -1;
+
     const staticValidStarts = new Uint8Array(totalSlots);
     const staticSoftStarts = new Uint8Array(totalSlots);
     let staticValidCount = 0;
@@ -171,6 +220,25 @@ export function compileContext(project: TimetableProject): CompiledContext {
 
         for (let offset = 0; offset < lesson.length; offset++) {
           const s = startSlot + offset;
+
+          // ElectiveBlock constraint:
+          // - Elective lessons may ONLY be placed in their ElectiveBlock's slots.
+          // - Regular lessons for classes in an ElectiveBlock CANNOT be placed in ElectiveBlock slots.
+          if (electiveBlockIdx >= 0) {
+            if (!electiveSlotSetByIdx[electiveBlockIdx].has(s)) {
+              blocked = true;
+              break;
+            }
+          } else {
+            for (const ct of classTargets) {
+              if (classElectiveReservedSlots[ct.classIdx]?.has(s)) {
+                blocked = true;
+                break;
+              }
+            }
+            if (blocked) break;
+          }
+
           const subjState = subjectTimeOff[subjectIdx * totalSlots + s];
           if (subjState === 2) {
             blocked = true;
@@ -216,6 +284,7 @@ export function compileContext(project: TimetableProject): CompiledContext {
       classTargets,
       allowedRoomIndices,
       length: lesson.length,
+      electiveBlockIdx,
       isLocked: card.isLocked,
       fixedDay: card.day,
       fixedPeriod: card.period,
@@ -295,22 +364,24 @@ export class OccupancyMatrix {
         }
       }
 
-      for (let i = 0; i < card.classTargets.length; i++) {
-        const ct = card.classTargets[i];
-        if (ct.groupIdx === -1) {
-          if (
-            this.wholeClassBusy[ct.classIdx * this.totalSlots + slot] > 0 ||
-            this.anyGroupBusy[ct.classIdx * this.totalSlots + slot] > 0
-          ) {
-            return false;
-          }
-        } else {
-          if (this.wholeClassBusy[ct.classIdx * this.totalSlots + slot] > 0) {
-            return false;
-          }
-          const gGlobalIdx = this.ctx.classGroupOffset[ct.classIdx] + ct.groupIdx;
-          if (this.groupBusy[gGlobalIdx * this.totalSlots + slot] > 0) {
-            return false;
+      if (card.electiveBlockIdx === -1) {
+        for (let i = 0; i < card.classTargets.length; i++) {
+          const ct = card.classTargets[i];
+          if (ct.groupIdx === -1) {
+            if (
+              this.wholeClassBusy[ct.classIdx * this.totalSlots + slot] > 0 ||
+              this.anyGroupBusy[ct.classIdx * this.totalSlots + slot] > 0
+            ) {
+              return false;
+            }
+          } else {
+            if (this.wholeClassBusy[ct.classIdx * this.totalSlots + slot] > 0) {
+              return false;
+            }
+            const gGlobalIdx = this.ctx.classGroupOffset[ct.classIdx] + ct.groupIdx;
+            if (this.groupBusy[gGlobalIdx * this.totalSlots + slot] > 0) {
+              return false;
+            }
           }
         }
       }
@@ -361,14 +432,16 @@ export class OccupancyMatrix {
         this.teacherBusy[card.teacherIndices[i] * this.totalSlots + slot] += delta;
       }
 
-      for (let i = 0; i < card.classTargets.length; i++) {
-        const ct = card.classTargets[i];
-        if (ct.groupIdx === -1) {
-          this.wholeClassBusy[ct.classIdx * this.totalSlots + slot] += delta;
-        } else {
-          this.anyGroupBusy[ct.classIdx * this.totalSlots + slot] += delta;
-          const gGlobalIdx = this.ctx.classGroupOffset[ct.classIdx] + ct.groupIdx;
-          this.groupBusy[gGlobalIdx * this.totalSlots + slot] += delta;
+      if (card.electiveBlockIdx === -1) {
+        for (let i = 0; i < card.classTargets.length; i++) {
+          const ct = card.classTargets[i];
+          if (ct.groupIdx === -1) {
+            this.wholeClassBusy[ct.classIdx * this.totalSlots + slot] += delta;
+          } else {
+            this.anyGroupBusy[ct.classIdx * this.totalSlots + slot] += delta;
+            const gGlobalIdx = this.ctx.classGroupOffset[ct.classIdx] + ct.groupIdx;
+            this.groupBusy[gGlobalIdx * this.totalSlots + slot] += delta;
+          }
         }
       }
 

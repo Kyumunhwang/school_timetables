@@ -1,16 +1,29 @@
-import React from 'react';
-import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { AlertCircle, CheckCircle2, Loader2, Sparkles } from 'lucide-react';
+import { analyzeDoublePeriodSuggestions } from '../engine/doublePeriodAdvisor';
 import { useTimetableStore } from '../store/useTimetableStore';
+import type { DoublePeriodSuggestion } from '../types/timetable';
 
 interface SolverModalProps {
   onCancel: () => void;
   onClose: () => void;
+  onApplySuggestionsAndRegenerate: (suggestions: DoublePeriodSuggestion[]) => void;
 }
 
-export const SolverModal: React.FC<SolverModalProps> = ({ onCancel, onClose }) => {
+export const SolverModal: React.FC<SolverModalProps> = ({
+  onCancel,
+  onClose,
+  onApplySuggestionsAndRegenerate,
+}) => {
+  const project = useTimetableStore((s) => s.project);
   const isSolving = useTimetableStore((s) => s.isSolving);
   const progress = useTimetableStore((s) => s.solverProgress);
   const diagnostics = useTimetableStore((s) => s.solverDiagnostics);
+
+  const suggestions = useMemo(
+    () => (!isSolving && progress ? analyzeDoublePeriodSuggestions(project) : []),
+    [isSolving, progress, project]
+  );
 
   if (!isSolving && !progress) return null;
 
@@ -76,6 +89,45 @@ export const SolverModal: React.FC<SolverModalProps> = ({ onCancel, onClose }) =
               {diagnostics.map((d, i) => (
                 <div key={i}>• {d}</div>
               ))}
+            </div>
+          )}
+
+          {suggestions.length > 0 && (
+            <div
+              style={{
+                fontSize: '12px',
+                background: '#eff6ff',
+                border: '1px solid #93c5fd',
+                borderRadius: '6px',
+                padding: '10px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700, color: '#1e40af' }}>
+                <Sparkles size={15} />
+                <span>Double-Period Suggestions ({suggestions.length})</span>
+              </div>
+              <div style={{ color: '#1e3a8a', fontSize: '11.5px' }}>
+                Some lessons cannot fit 1 period/day across available days. Convert excess periods to Double (2P):
+              </div>
+              <ul style={{ margin: '0 0 4px 16px', padding: 0, color: '#1e3a8a', fontSize: '11.5px' }}>
+                {suggestions.map((s) => (
+                  <li key={s.id}>
+                    <strong>{s.className} {s.subjectName}</strong> ({s.currentCount}×1P →{' '}
+                    {s.proposedDoubleCount}×2P
+                    {s.proposedSingleCount > 0 ? ` + ${s.proposedSingleCount}×1P` : ''}) — {s.reason}
+                  </li>
+                ))}
+              </ul>
+              <button
+                className="btn btn-primary"
+                style={{ alignSelf: 'flex-start' }}
+                onClick={() => onApplySuggestionsAndRegenerate(suggestions)}
+              >
+                <Sparkles size={14} /> Apply Suggestions &amp; Re-Generate
+              </button>
             </div>
           )}
 

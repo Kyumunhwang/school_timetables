@@ -373,5 +373,44 @@ export function createDefaultSchoolProject(): TimetableProject {
     teachers,
     lessons: [],
     cards: [],
+    fixedBlocks: [
+      {
+        id: 'fb_lte',
+        name: 'LTE (Assembly)',
+        short: 'LTE',
+        color: '#0EA5E9',
+        classIds: [],
+        roomId: 'r_chapel',
+        // Monday (day 0) P7 (period 6) => 0*7 + 6 = 6
+        slots: [6],
+      },
+      {
+        id: 'fb_ca',
+        name: 'CA (Club Activities)',
+        short: 'CA',
+        color: '#64748B',
+        classIds: [],
+        // Thursday (day 3) P5, P6, P7 (periods 4, 5, 6) => 25, 26, 27
+        slots: [3 * 7 + 4, 3 * 7 + 5, 3 * 7 + 6],
+      },
+    ],
+    electiveBlocks: [
+      {
+        id: 'eb_hs',
+        name: 'HS Electives (H9-H12)',
+        classIds: ['c_h9', 'c_h10', 'c_h11', 'c_h12'],
+        // Tue (day 1) P2,3,4,5 (periods 1,2,3,4) & Wed (day 2) P2,3,5,6 (periods 1,2,4,5)
+        slots: [
+          1 * 7 + 1,
+          1 * 7 + 2,
+          1 * 7 + 3,
+          1 * 7 + 4,
+          2 * 7 + 1,
+          2 * 7 + 2,
+          2 * 7 + 4,
+          2 * 7 + 5,
+        ],
+      },
+    ],
   };
 }

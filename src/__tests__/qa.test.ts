@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { removeEntityWithIntegrity, syncCardsWithLessons } from '../engine/cardSync';
+import {
+  analyzeDoublePeriodSuggestions,
+  applyDoublePeriodSuggestions,
+} from '../engine/doublePeriodAdvisor';
+import { preScheduleTeacher } from '../engine/preScheduleTeacher';
 import { toSlotIndex } from '../engine/slotUtils';
 import { solveTimetable } from '../engine/solver';
 import { evaluateCellForCard, validateTimetable } from '../engine/validator';
 import { useTimetableStore } from '../store/useTimetableStore';
 import { exportTimetableToCsv, parseProjectFromJson, serializeProjectToJson } from '../utils/exportUtils';
-import { createMediumSchoolProject, createSmallDemoProject } from '../utils/samplePresets';
+import { createDefaultSchoolProject, createMediumSchoolProject, createSmallDemoProject } from '../utils/samplePresets';
 
 describe('QA.md Verification Suite', () => {
   it('1.1 Maintains referential integrity when deleting entities', () => {
@@ -186,5 +191,180 @@ describe('QA.md Verification Suite', () => {
     const csv = exportTimetableToCsv(fullProj);
     expect(csv.startsWith('\uFEFF')).toBe(true);
     expect(csv).toContain('국어');
+  });
+
+  it('6.1 FixedBlocks (LTE Mon P7 & CA Thu P5-7) block lessons and are respected by solver', () => {
+    const proj = createDefaultSchoolProject();
+    proj.lessons = [
+      {
+        id: 'l_m6_kor',
+        subjectId: 's_kor',
+        teacherIds: ['t_lee'],
+        classTargets: [{ classId: 'c_m6' }],
+        roomIds: ['r_202'],
+        countPerWeek: 5,
+        length: 1,
+      },
+    ];
+    proj.cards = syncCardsWithLessons(proj.lessons, []);
+
+    // Mon P7 (day=0, period=6) & Thu P5 (day=3, period=4) must be blocked
+    expect(evaluateCellForCard(proj, proj.cards[0], 0, 6).status).toBe('blocked');
+    expect(evaluateCellForCard(proj, proj.cards[0], 3, 4).status).toBe('blocked');
+
+    const res = solveTimetable(proj, { mode: 'generate' });
+    expect(res.success).toBe(true);
+    for (const c of res.cards) {
+      expect(c.day === 0 && c.period === 6).toBe(false);
+      expect(c.day === 3 && (c.period === 4 || c.period === 5 || c.period === 6)).toBe(false);
+    }
+  });
+
+  it('6.2 ElectiveBlock (HS Electives H9-H12) allows parallel electives and blocks regular lessons', () => {
+    const proj = createDefaultSchoolProject();
+    // Restrict HS Electives to ONLY 1 slot (Tue P2 => day=1, period=1, slot=8) to force parallel co-scheduling
+    proj.electiveBlocks = [
+      {
+        id: 'eb_hs',
+        name: 'HS Electives (H9-H12)',
+        classIds: ['c_h9', 'c_h10', 'c_h11', 'c_h12'],
+        slots: [1 * 7 + 1],
+      },
+    ];
+
+    proj.lessons = [
+      {
+        id: 'l_elec_art',
+        subjectId: 's_art',
+        teacherIds: ['t_choi'],
+        classTargets: [{ classId: 'c_h9' }],
+        roomIds: ['r_205'],
+        countPerWeek: 1,
+        length: 1,
+        electiveBlockId: 'eb_hs',
+      },
+      {
+        id: 'l_elec_chn',
+        subjectId: 's_chn',
+        teacherIds: ['t_park'],
+        classTargets: [{ classId: 'c_h9' }],
+        roomIds: ['r_206'],
+        countPerWeek: 1,
+        length: 1,
+        electiveBlockId: 'eb_hs',
+      },
+      {
+        id: 'l_reg_math',
+        subjectId: 's_math',
+        teacherIds: ['t_kim'],
+        classTargets: [{ classId: 'c_h9' }],
+        roomIds: ['r_207'],
+        countPerWeek: 1,
+        length: 1,
+      },
+    ];
+    proj.cards = syncCardsWithLessons(proj.lessons, []);
+
+    const regCard = proj.cards.find((c) => c.lessonId === 'l_reg_math')!;
+    // Regular H9 lesson cannot go into Tue P2 (reserved for HS Electives)
+    expect(evaluateCellForCard(proj, regCard, 1, 1).status).toBe('blocked');
+
+    const res = solveTimetable(proj, { mode: 'generate' });
+    expect(res.success).toBe(true);
+    expect(res.progress.hardConflicts).toBe(0);
+
+    const elecCards = res.cards.filter((c) => c.lessonId !== 'l_reg_math');
+    expect(elecCards.every((c) => c.day === 1 && c.period === 1)).toBe(true);
+  });
+
+  it('6.3 DoublePeriodAdvisor detects 5 periods across 4 available days and converts 5x1P -> 1x2P + 3x1P', () => {
+    const proj = createDefaultSchoolProject();
+    // Make teacher Kim unavailable on Friday (day=4) -> only 4 available days for 5 Math periods
+    const kim = proj.teachers.find((t) => t.id === 't_kim')!;
+    for (let p = 0; p < proj.school.periodsPerDay; p++) {
+      kim.timeOff[toSlotIndex(4, p, proj.school.periodsPerDay)] = 'X';
+    }
+
+    proj.lessons = [
+      {
+        id: 'l_m6_mat5',
+        subjectId: 's_math',
+        teacherIds: ['t_kim'],
+        classTargets: [{ classId: 'c_m6' }],
+        roomIds: ['r_202'],
+        countPerWeek: 5,
+        length: 1,
+      },
+    ];
+    proj.cards = syncCardsWithLessons(proj.lessons, []);
+
+    const suggestions = analyzeDoublePeriodSuggestions(proj);
+    expect(suggestions.length).toBe(1);
+    expect(suggestions[0].proposedDoubleCount).toBe(1);
+    expect(suggestions[0].proposedSingleCount).toBe(3);
+
+    const updated = applyDoublePeriodSuggestions(proj, suggestions);
+    expect(updated.lessons.some((l) => l.length === 2 && l.countPerWeek === 1)).toBe(true);
+    expect(updated.lessons.some((l) => l.length === 1 && l.countPerWeek === 3)).toBe(true);
+
+    const res = solveTimetable(updated, { mode: 'generate' });
+    expect(res.success).toBe(true);
+    expect(res.progress.hardConflicts).toBe(0);
+  });
+
+  it('6.4 PreScheduleTeacher places only target teacher on allowed days, locks cards, and preserves them on full Generate', () => {
+    const proj = createDefaultSchoolProject();
+    // Teacher Kim available ONLY on Tue (day=1) and Wed (day=2)
+    const kim = proj.teachers.find((t) => t.id === 't_kim')!;
+    for (let d = 0; d < proj.school.daysPerWeek; d++) {
+      for (let p = 0; p < proj.school.periodsPerDay; p++) {
+        kim.timeOff[toSlotIndex(d, p, proj.school.periodsPerDay)] =
+          d === 1 || d === 2 ? 'O' : 'X';
+      }
+    }
+
+    proj.lessons = [
+      {
+        id: 'l_m6_mat_kim',
+        subjectId: 's_math',
+        teacherIds: ['t_kim'],
+        classTargets: [{ classId: 'c_m6' }],
+        roomIds: ['r_202'],
+        countPerWeek: 2,
+        length: 1,
+      },
+      {
+        id: 'l_m6_kor_lee',
+        subjectId: 's_kor',
+        teacherIds: ['t_lee'],
+        classTargets: [{ classId: 'c_m6' }],
+        roomIds: ['r_202'],
+        countPerWeek: 3,
+        length: 1,
+      },
+    ];
+    proj.cards = syncCardsWithLessons(proj.lessons, []);
+
+    // Step 1: Pre-schedule Kim only
+    const preRes = preScheduleTeacher(proj, 't_kim');
+    expect(preRes.success).toBe(true);
+    expect(preRes.placedCount).toBe(2);
+
+    const kimCards = preRes.cards.filter((c) => c.lessonId === 'l_m6_mat_kim');
+    const leeCards = preRes.cards.filter((c) => c.lessonId === 'l_m6_kor_lee');
+    expect(kimCards.every((c) => c.isLocked && (c.day === 1 || c.day === 2))).toBe(true);
+    expect(leeCards.every((c) => c.day === null && !c.isLocked)).toBe(true);
+
+    // Step 2: Run full Generate and verify Kim's locked cards stay in exact positions
+    const fullRes = solveTimetable({ ...proj, cards: preRes.cards }, { mode: 'generate' });
+    expect(fullRes.success).toBe(true);
+    expect(fullRes.progress.hardConflicts).toBe(0);
+
+    for (const before of kimCards) {
+      const after = fullRes.cards.find((c) => c.id === before.id)!;
+      expect(after.day).toBe(before.day);
+      expect(after.period).toBe(before.period);
+      expect(after.isLocked).toBe(true);
+    }
   });
 });

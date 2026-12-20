@@ -36,6 +36,8 @@ export function parseProjectFromJson(jsonText: string): TimetableProject {
     teachers: Array.isArray(parsed.teachers) ? parsed.teachers : [],
     lessons,
     cards: syncCardsWithLessons(lessons, cards),
+    fixedBlocks: Array.isArray(parsed.fixedBlocks) ? parsed.fixedBlocks : [],
+    electiveBlocks: Array.isArray(parsed.electiveBlocks) ? parsed.electiveBlocks : [],
   };
 }
 

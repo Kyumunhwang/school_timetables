@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import App from '../App';
 import { PrintSheetView } from '../components/PrintSheetView';
 import { solveTimetable } from '../engine/solver';
-import { createSmallDemoProject } from '../utils/samplePresets';
+import { createDefaultSchoolProject, createSmallDemoProject } from '../utils/samplePresets';
 
 describe('App SSR render check', () => {
   it('renders App without throwing', () => {
@@ -11,6 +11,7 @@ describe('App SSR render check', () => {
     expect(html).toContain('Lighthouse International School');
     expect(html).toContain('M6');
     expect(html).toContain('H12');
+    expect(html).toContain('Manual');
   });
 
   it('renders PrintSheetView for all classes, teachers, and classrooms', () => {
@@ -26,5 +27,10 @@ describe('App SSR render check', () => {
 
     const roomHtml = renderToString(<PrintSheetView project={full} target="classrooms" />);
     expect((roomHtml.match(/class="print-page"/g) ?? []).length).toBe(full.classrooms.length);
+
+    const defProj = createDefaultSchoolProject();
+    const defClassPrint = renderToString(<PrintSheetView project={defProj} target="classes" />);
+    expect(defClassPrint).toContain('LTE');
+    expect(defClassPrint).toContain('CA');
   });
 });

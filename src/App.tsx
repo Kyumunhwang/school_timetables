@@ -19,6 +19,7 @@ export function App() {
   const undo = useTimetableStore((s) => s.undo);
   const redo = useTimetableStore((s) => s.redo);
   const applySolvedCards = useTimetableStore((s) => s.applySolvedCards);
+  const applyDoublePeriodSuggestions = useTimetableStore((s) => s.applyDoublePeriodSuggestions);
   const setSolverRunning = useTimetableStore((s) => s.setSolverRunning);
 
   const [showConflicts, setShowConflicts] = useState(false);
@@ -59,7 +60,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [redo, selectedCardId, setDraggingCardId, setSelectedCardId, undo, unplaceCard]);
 
-  const startSolver = (mode: 'test' | 'generate') => {
+  const startSolver = (mode: 'test' | 'generate', overrideProject = project) => {
     if (workerRef.current) {
       workerRef.current.terminate();
     }
@@ -87,7 +88,7 @@ export function App() {
       }
     };
 
-    worker.postMessage({ type: 'START', project, mode });
+    worker.postMessage({ type: 'START', project: overrideProject, mode });
   };
 
   const cancelSolver = () => {
@@ -123,6 +124,10 @@ export function App() {
           onClose={() => {
             setShowSolverModal(false);
             setSolverRunning(false, null);
+          }}
+          onApplySuggestionsAndRegenerate={(suggestions) => {
+            const updatedProject = applyDoublePeriodSuggestions(suggestions);
+            startSolver('generate', updatedProject);
           }}
         />
       )}

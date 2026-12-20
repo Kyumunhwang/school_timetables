@@ -70,16 +70,25 @@ export function checkFeasibility(project: TimetableProject): string[] {
     }
   }
 
-  // 2. Class capacity vs available non-X slots (whole-class periods)
+  // 2. Class capacity vs available non-X slots (whole-class periods, excluding FixedBlocks)
+  const fixedBlocks = project.fixedBlocks ?? [];
   for (const cls of classes) {
     const timeOff = normalizeTimeOff(cls.timeOff, totalSlots);
-    const availableSlots = timeOff.filter((s) => s !== 'X').length;
+    const fixedBlockedSlots = new Set<number>();
+    for (const fb of fixedBlocks) {
+      if (fb.classIds.length === 0 || fb.classIds.includes(cls.id)) {
+        for (const s of fb.slots) fixedBlockedSlots.add(s);
+      }
+    }
+    const availableSlots = timeOff.filter(
+      (s, idx) => s !== 'X' && !fixedBlockedSlots.has(idx)
+    ).length;
     let wholeRequired = 0;
     const groupRequired = new Map<string, number>();
 
     for (const card of cards) {
       const lesson = lessonById.get(card.lessonId);
-      if (!lesson) continue;
+      if (!lesson || lesson.electiveBlockId) continue; // elective lessons share parallel slots
       for (const ct of lesson.classTargets) {
         if (ct.classId !== cls.id) continue;
         if (!ct.groupId) {
@@ -211,11 +220,45 @@ export function evaluateCellForCard(
 
   const lessonById = new Map<string, Lesson>(lessons.map((l) => [l.id, l]));
 
+  const fixedBlocks = project.fixedBlocks ?? [];
+  const electiveBlocks = project.electiveBlocks ?? [];
+  const electiveBlock = lesson.electiveBlockId
+    ? electiveBlocks.find((eb) => eb.id === lesson.electiveBlockId)
+    : undefined;
+
   // 2. Check each occupied period offset
   for (let off = 0; off < lesson.length; off++) {
     const p = targetPeriod + off;
     const slot = toSlotIndex(targetDay, p, school.periodsPerDay);
     const slotLabel = formatSlotLabel(targetDay, p, school);
+
+    // FixedBlock check
+    for (const fb of fixedBlocks) {
+      if (!fb.slots.includes(slot)) continue;
+      const appliesToClass =
+        fb.classIds.length === 0 ||
+        lesson.classTargets.some((ct) => fb.classIds.includes(ct.classId));
+      if (appliesToClass) {
+        hasHard = true;
+        reasons.push(`${slotLabel}: Blocked by Fixed Block (${fb.short})`);
+      }
+    }
+
+    // ElectiveBlock check
+    if (electiveBlock) {
+      if (!electiveBlock.slots.includes(slot)) {
+        hasHard = true;
+        reasons.push(`${slotLabel}: Outside "${electiveBlock.name}" allowed slots`);
+      }
+    } else {
+      for (const eb of electiveBlocks) {
+        if (!eb.slots.includes(slot)) continue;
+        if (lesson.classTargets.some((ct) => eb.classIds.includes(ct.classId))) {
+          hasHard = true;
+          reasons.push(`${slotLabel}: Reserved for "${eb.name}"`);
+        }
+      }
+    }
 
     // Subject Time-off
     if (subj) {
@@ -277,15 +320,20 @@ export function evaluateCellForCard(
         }
       }
 
-      // Class/group clash
-      for (const ctA of lesson.classTargets) {
-        for (const ctB of otherLesson.classTargets) {
-          if (classTargetsConflict(ctA, ctB)) {
-            const clsName = classes.find((c) => c.id === ctA.classId)?.short ?? ctA.classId;
-            hasHard = true;
-            reasons.push(
-              `${slotLabel}: Class ${clsName} clash (${describeCard(other, project)})`
-            );
+      // Class/group clash (skip if both lessons belong to the same ElectiveBlock)
+      const sameElectiveBlock =
+        Boolean(lesson.electiveBlockId) &&
+        lesson.electiveBlockId === otherLesson.electiveBlockId;
+      if (!sameElectiveBlock) {
+        for (const ctA of lesson.classTargets) {
+          for (const ctB of otherLesson.classTargets) {
+            if (classTargetsConflict(ctA, ctB)) {
+              const clsName = classes.find((c) => c.id === ctA.classId)?.short ?? ctA.classId;
+              hasHard = true;
+              reasons.push(
+                `${slotLabel}: Class ${clsName} clash (${describeCard(other, project)})`
+              );
+            }
           }
         }
       }
@@ -394,6 +442,59 @@ export function validateTimetable(project: TimetableProject): ValidationSummary 
       slotCards.set(slot, list);
 
       const label = formatSlotLabel(day, p, school);
+
+      // FixedBlock violation check
+      for (const fb of project.fixedBlocks ?? []) {
+        if (!fb.slots.includes(slot)) continue;
+        const applies =
+          fb.classIds.length === 0 ||
+          lesson.classTargets.some((ct) => fb.classIds.includes(ct.classId));
+        if (applies) {
+          hardCount++;
+          conflicts.push({
+            id: `fb_${card.id}_${fb.id}_${slot}`,
+            severity: 'hard',
+            type: 'fixed_block_clash',
+            message: `${label}: ${describeCard(card, project)} conflicts with Fixed Block "${fb.short}"`,
+            day,
+            period: p,
+            cardIds: [card.id],
+          });
+        }
+      }
+
+      // ElectiveBlock violation check
+      if (lesson.electiveBlockId) {
+        const eb = (project.electiveBlocks ?? []).find((x) => x.id === lesson.electiveBlockId);
+        if (eb && !eb.slots.includes(slot)) {
+          hardCount++;
+          conflicts.push({
+            id: `eb_out_${card.id}_${slot}`,
+            severity: 'hard',
+            type: 'elective_block_rule',
+            message: `${label}: ${describeCard(card, project)} is outside "${eb.name}" slots`,
+            day,
+            period: p,
+            cardIds: [card.id],
+          });
+        }
+      } else {
+        for (const eb of project.electiveBlocks ?? []) {
+          if (!eb.slots.includes(slot)) continue;
+          if (lesson.classTargets.some((ct) => eb.classIds.includes(ct.classId))) {
+            hardCount++;
+            conflicts.push({
+              id: `eb_res_${card.id}_${eb.id}_${slot}`,
+              severity: 'hard',
+              type: 'elective_block_rule',
+              message: `${label}: ${describeCard(card, project)} placed in "${eb.name}" reserved slot`,
+              day,
+              period: p,
+              cardIds: [card.id],
+            });
+          }
+        }
+      }
 
       // Subject time-off
       if (subj) {
@@ -557,20 +658,24 @@ export function validateTimetable(project: TimetableProject): ValidationSummary 
           }
         }
 
-        for (const ctA of lA.classTargets) {
-          for (const ctB of lB.classTargets) {
-            if (classTargetsConflict(ctA, ctB)) {
-              const cName = classById.get(ctA.classId)?.short ?? ctA.classId;
-              hardCount++;
-              conflicts.push({
-                id: `cc_${slot}_${cA.id}_${cB.id}_${ctA.classId}`,
-                severity: 'hard',
-                type: 'class_clash',
-                message: `${label}: Class ${cName} clash (${describeCard(cA, project)} vs ${describeCard(cB, project)})`,
-                day,
-                period,
-                cardIds: [cA.id, cB.id],
-              });
+        const sameElectiveBlock =
+          Boolean(lA.electiveBlockId) && lA.electiveBlockId === lB.electiveBlockId;
+        if (!sameElectiveBlock) {
+          for (const ctA of lA.classTargets) {
+            for (const ctB of lB.classTargets) {
+              if (classTargetsConflict(ctA, ctB)) {
+                const cName = classById.get(ctA.classId)?.short ?? ctA.classId;
+                hardCount++;
+                conflicts.push({
+                  id: `cc_${slot}_${cA.id}_${cB.id}_${ctA.classId}`,
+                  severity: 'hard',
+                  type: 'class_clash',
+                  message: `${label}: Class ${cName} clash (${describeCard(cA, project)} vs ${describeCard(cB, project)})`,
+                  day,
+                  period,
+                  cardIds: [cA.id, cB.id],
+                });
+              }
             }
           }
         }

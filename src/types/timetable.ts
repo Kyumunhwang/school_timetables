@@ -78,6 +78,29 @@ export interface Lesson {
   roomIds: string[];
   countPerWeek: number;
   length: 1 | 2 | 3;
+  /** Optional ElectiveBlock ID: allows parallel co-scheduling across target classes within block slots. */
+  electiveBlockId?: string;
+}
+
+export interface FixedBlock {
+  id: string;
+  name: string;
+  short: string;
+  color: string;
+  /** Empty array means applies to ALL classes. */
+  classIds: string[];
+  roomId?: string;
+  /** 1D slot indices (day * periodsPerDay + period) */
+  slots: number[];
+}
+
+export interface ElectiveBlock {
+  id: string;
+  name: string;
+  /** Classes participating in this elective block (e.g. H9, H10, H11, H12). */
+  classIds: string[];
+  /** 1D slot indices allowed for elective lessons of this block. */
+  slots: number[];
 }
 
 export interface Card {
@@ -101,6 +124,8 @@ export interface TimetableProject {
   teachers: Teacher[];
   lessons: Lesson[];
   cards: Card[];
+  fixedBlocks?: FixedBlock[];
+  electiveBlocks?: ElectiveBlock[];
 }
 
 export type ConflictSeverity = 'hard' | 'soft';
@@ -118,7 +143,9 @@ export interface ConflictItem {
     | 'subject_daily_limit'
     | 'teacher_gap'
     | 'teacher_daily_limit'
-    | 'morning_preference';
+    | 'morning_preference'
+    | 'fixed_block_clash'
+    | 'elective_block_rule';
   message: string;
   day?: number;
   period?: number;
@@ -151,5 +178,18 @@ export interface SolverResult {
   diagnostics: string[];
 }
 
+export interface DoublePeriodSuggestion {
+  id: string;
+  lessonId: string;
+  classId: string;
+  subjectId: string;
+  className: string;
+  subjectName: string;
+  currentCount: number;
+  proposedDoubleCount: number;
+  proposedSingleCount: number;
+  reason: string;
+}
+
 export type ViewMode = 'classes' | 'teachers' | 'classrooms' | 'individual';
-export type EntityTab = 'subjects' | 'classes' | 'classrooms' | 'teachers' | 'lessons';
+export type EntityTab = 'subjects' | 'classes' | 'classrooms' | 'teachers' | 'lessons' | 'rules';
