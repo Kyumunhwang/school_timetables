@@ -2,6 +2,7 @@ import type {
   Card,
   Classroom,
   Lesson,
+  LevelBlock,
   SchoolClass,
   SchoolConfig,
   Subject,
@@ -25,7 +26,9 @@ export interface CompiledCard {
   classTargets: CompiledClassTarget[];
   allowedRoomIndices: number[];
   length: 1 | 2 | 3;
+  instanceIndex: number;
   electiveBlockIdx: number; // -1 for regular lesson, >= 0 for elective block lesson
+  levelBlockIdx: number; // -1 for regular lesson, >= 0 for level sync block lesson
   isLocked: boolean;
   fixedDay: number | null;
   fixedPeriod: number | null;
@@ -62,6 +65,8 @@ export interface CompiledContext {
   classTimeOff: Uint8Array;
   roomTimeOff: Uint8Array;
   subjectTimeOff: Uint8Array;
+  levelBlocks: LevelBlock[];
+  levelDisjointPairs: number[][];
 }
 
 function encodeTimeOff(arr: TimeOffState[], totalSlots: number): Uint8Array {
@@ -171,6 +176,24 @@ export function compileContext(project: TimetableProject): CompiledContext {
     }
   });
 
+  // Compile LevelBlocks & disjoint pairs
+  const levelBlocks = project.levelBlocks ?? [];
+  const levelIndexById = new Map<string, number>();
+  levelBlocks.forEach((lb, idx) => levelIndexById.set(lb.id, idx));
+  const levelDisjointPairs: number[][] = levelBlocks.map((lb) =>
+    lb.disjointBlockIds
+      .map((did) => levelIndexById.get(did))
+      .filter((i): i is number => i !== undefined)
+  );
+  // Ensure symmetry in disjoint pairs
+  levelDisjointPairs.forEach((list, a) => {
+    for (const b of list) {
+      if (!levelDisjointPairs[b].includes(a)) {
+        levelDisjointPairs[b].push(a);
+      }
+    }
+  });
+
   const compiledCards: CompiledCard[] = [];
 
   cards.forEach((card: Card) => {
@@ -202,6 +225,9 @@ export function compileContext(project: TimetableProject): CompiledContext {
 
     const electiveBlockIdx = lesson.electiveBlockId
       ? electiveIndexById.get(lesson.electiveBlockId) ?? -1
+      : -1;
+    const levelBlockIdx = lesson.levelBlockId
+      ? levelIndexById.get(lesson.levelBlockId) ?? -1
       : -1;
 
     const staticValidStarts = new Uint8Array(totalSlots);
@@ -284,7 +310,9 @@ export function compileContext(project: TimetableProject): CompiledContext {
       classTargets,
       allowedRoomIndices,
       length: lesson.length,
+      instanceIndex: card.instanceIndex,
       electiveBlockIdx,
+      levelBlockIdx,
       isLocked: card.isLocked,
       fixedDay: card.day,
       fixedPeriod: card.period,
@@ -317,6 +345,8 @@ export function compileContext(project: TimetableProject): CompiledContext {
     classTimeOff,
     roomTimeOff,
     subjectTimeOff,
+    levelBlocks,
+    levelDisjointPairs,
   };
 }
 
@@ -329,6 +359,8 @@ export class OccupancyMatrix {
   readonly anyGroupBusy: Uint8Array;
   readonly groupBusy: Uint8Array;
   readonly roomBusy: Uint8Array;
+  readonly levelBlockBusy: Uint8Array;
+  readonly classLevelBusy: Uint8Array;
   private readonly totalSlots: number;
   private readonly ctx: CompiledContext;
 
@@ -340,6 +372,8 @@ export class OccupancyMatrix {
     this.anyGroupBusy = new Uint8Array(ctx.classes.length * ctx.totalSlots);
     this.groupBusy = new Uint8Array(Math.max(1, ctx.totalClassGroupSlots) * ctx.totalSlots);
     this.roomBusy = new Uint8Array(ctx.classrooms.length * ctx.totalSlots);
+    this.levelBlockBusy = new Uint8Array(Math.max(1, ctx.levelBlocks.length) * ctx.totalSlots);
+    this.classLevelBusy = new Uint8Array(ctx.classes.length * ctx.totalSlots);
   }
 
   clone(): OccupancyMatrix {
@@ -349,6 +383,8 @@ export class OccupancyMatrix {
     copy.anyGroupBusy.set(this.anyGroupBusy);
     copy.groupBusy.set(this.groupBusy);
     copy.roomBusy.set(this.roomBusy);
+    copy.levelBlockBusy.set(this.levelBlockBusy);
+    copy.classLevelBusy.set(this.classLevelBusy);
     return copy;
   }
 
@@ -364,9 +400,26 @@ export class OccupancyMatrix {
         }
       }
 
-      if (card.electiveBlockIdx === -1) {
+      if (card.levelBlockIdx >= 0) {
+        const disjointList = this.ctx.levelDisjointPairs[card.levelBlockIdx];
+        for (let i = 0; i < disjointList.length; i++) {
+          if (this.levelBlockBusy[disjointList[i] * this.totalSlots + slot] > 0) {
+            return false;
+          }
+        }
+        // LevelBlock card cannot overlap a regular lesson on its classes
         for (let i = 0; i < card.classTargets.length; i++) {
           const ct = card.classTargets[i];
+          if (this.wholeClassBusy[ct.classIdx * this.totalSlots + slot] > 0) {
+            return false;
+          }
+        }
+      } else if (card.electiveBlockIdx === -1) {
+        for (let i = 0; i < card.classTargets.length; i++) {
+          const ct = card.classTargets[i];
+          if (this.classLevelBusy[ct.classIdx * this.totalSlots + slot] > 0) {
+            return false;
+          }
           if (ct.groupIdx === -1) {
             if (
               this.wholeClassBusy[ct.classIdx * this.totalSlots + slot] > 0 ||
@@ -432,7 +485,12 @@ export class OccupancyMatrix {
         this.teacherBusy[card.teacherIndices[i] * this.totalSlots + slot] += delta;
       }
 
-      if (card.electiveBlockIdx === -1) {
+      if (card.levelBlockIdx >= 0) {
+        this.levelBlockBusy[card.levelBlockIdx * this.totalSlots + slot] += delta;
+        for (let i = 0; i < card.classTargets.length; i++) {
+          this.classLevelBusy[card.classTargets[i].classIdx * this.totalSlots + slot] += delta;
+        }
+      } else if (card.electiveBlockIdx === -1) {
         for (let i = 0; i < card.classTargets.length; i++) {
           const ct = card.classTargets[i];
           if (ct.groupIdx === -1) {

@@ -13,6 +13,7 @@ import type {
   EntityTab,
   FixedBlock,
   Lesson,
+  LevelBlock,
   SchoolClass,
   SchoolConfig,
   SolverProgress,
@@ -74,6 +75,8 @@ interface TimetableStore {
   deleteFixedBlock: (id: string) => void;
   upsertElectiveBlock: (block: ElectiveBlock) => void;
   deleteElectiveBlock: (id: string) => void;
+  upsertLevelBlock: (block: LevelBlock) => void;
+  deleteLevelBlock: (id: string) => void;
   updateEntityTimeOff: (
     entityType: 'subject' | 'class' | 'classroom' | 'teacher',
     id: string,
@@ -359,6 +362,30 @@ export const useTimetableStore = create<TimetableStore>((set, get) => {
         l.electiveBlockId === id ? { ...l, electiveBlockId: undefined } : l
       );
       commitProject({ ...project, electiveBlocks, lessons });
+    },
+
+    upsertLevelBlock: (block) => {
+      const { project } = get();
+      const current = project.levelBlocks ?? [];
+      const exists = current.some((b) => b.id === block.id);
+      const levelBlocks = exists
+        ? current.map((b) => (b.id === block.id ? block : b))
+        : [...current, block];
+      commitProject({ ...project, levelBlocks });
+    },
+
+    deleteLevelBlock: (id) => {
+      const { project } = get();
+      const levelBlocks = (project.levelBlocks ?? [])
+        .filter((b) => b.id !== id)
+        .map((b) => ({
+          ...b,
+          disjointBlockIds: b.disjointBlockIds.filter((did) => did !== id),
+        }));
+      const lessons = project.lessons.map((l) =>
+        l.levelBlockId === id ? { ...l, levelBlockId: undefined } : l
+      );
+      commitProject({ ...project, levelBlocks, lessons });
     },
 
     updateEntityTimeOff: (entityType, id, timeOff) => {

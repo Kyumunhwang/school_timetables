@@ -320,11 +320,15 @@ export function evaluateCellForCard(
         }
       }
 
-      // Class/group clash (skip if both lessons belong to the same ElectiveBlock)
+      // Class/group clash (skip if both lessons belong to the same ElectiveBlock or LevelBlock)
       const sameElectiveBlock =
         Boolean(lesson.electiveBlockId) &&
         lesson.electiveBlockId === otherLesson.electiveBlockId;
-      if (!sameElectiveBlock) {
+      const sameLevelBlock =
+        Boolean(lesson.levelBlockId) &&
+        lesson.levelBlockId === otherLesson.levelBlockId;
+
+      if (!sameElectiveBlock && !sameLevelBlock) {
         for (const ctA of lesson.classTargets) {
           for (const ctB of otherLesson.classTargets) {
             if (classTargetsConflict(ctA, ctB)) {
@@ -335,6 +339,21 @@ export function evaluateCellForCard(
               );
             }
           }
+        }
+      }
+
+      // LevelBlock disjointness check
+      if (lesson.levelBlockId && otherLesson.levelBlockId && lesson.levelBlockId !== otherLesson.levelBlockId) {
+        const lb = (project.levelBlocks ?? []).find((x) => x.id === lesson.levelBlockId);
+        const otherLb = (project.levelBlocks ?? []).find((x) => x.id === otherLesson.levelBlockId);
+        if (
+          lb?.disjointBlockIds.includes(otherLesson.levelBlockId) ||
+          otherLb?.disjointBlockIds.includes(lesson.levelBlockId)
+        ) {
+          hasHard = true;
+          reasons.push(
+            `${slotLabel}: Level block "${lb?.name ?? lesson.levelBlockId}" cannot overlap with "${otherLb?.name ?? otherLesson.levelBlockId}"`
+          );
         }
       }
     }
@@ -660,7 +679,10 @@ export function validateTimetable(project: TimetableProject): ValidationSummary 
 
         const sameElectiveBlock =
           Boolean(lA.electiveBlockId) && lA.electiveBlockId === lB.electiveBlockId;
-        if (!sameElectiveBlock) {
+        const sameLevelBlock =
+          Boolean(lA.levelBlockId) && lA.levelBlockId === lB.levelBlockId;
+
+        if (!sameElectiveBlock && !sameLevelBlock) {
           for (const ctA of lA.classTargets) {
             for (const ctB of lB.classTargets) {
               if (classTargetsConflict(ctA, ctB)) {
@@ -677,6 +699,26 @@ export function validateTimetable(project: TimetableProject): ValidationSummary 
                 });
               }
             }
+          }
+        }
+
+        if (lA.levelBlockId && lB.levelBlockId && lA.levelBlockId !== lB.levelBlockId) {
+          const lbA = (project.levelBlocks ?? []).find((x) => x.id === lA.levelBlockId);
+          const lbB = (project.levelBlocks ?? []).find((x) => x.id === lB.levelBlockId);
+          if (
+            lbA?.disjointBlockIds.includes(lB.levelBlockId) ||
+            lbB?.disjointBlockIds.includes(lA.levelBlockId)
+          ) {
+            hardCount++;
+            conflicts.push({
+              id: `lbd_${slot}_${cA.id}_${cB.id}`,
+              severity: 'hard',
+              type: 'level_disjoint_clash',
+              message: `${label}: "${lbA?.name ?? lA.levelBlockId}" cannot overlap with "${lbB?.name ?? lB.levelBlockId}"`,
+              day,
+              period,
+              cardIds: [cA.id, cB.id],
+            });
           }
         }
 

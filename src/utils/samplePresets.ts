@@ -412,5 +412,21 @@ export function createDefaultSchoolProject(): TimetableProject {
         ],
       },
     ],
+    levelBlocks: [
+      {
+        id: 'lb_ms_eng',
+        name: 'MS English Level (M6-M8)',
+        classIds: ['c_m6', 'c_m7', 'c_m8'],
+        teacherIds: [],
+        disjointBlockIds: ['lb_hs_eng'],
+      },
+      {
+        id: 'lb_hs_eng',
+        name: 'HS English Level (H9-H10)',
+        classIds: ['c_h9', 'c_h10'],
+        teacherIds: [],
+        disjointBlockIds: ['lb_ms_eng'],
+      },
+    ],
   };
 }

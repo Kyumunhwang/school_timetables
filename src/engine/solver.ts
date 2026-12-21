@@ -319,11 +319,107 @@ export function solveTimetable(project: TimetableProject, options: SolverOptions
     return a.staticValidCount - b.staticValidCount;
   });
 
-  // Stage 1: Constructive Heuristic with MRV + Forward Checking + Bounded Backtracking
+  // Stage 1A: Schedule LevelBlock synchronized groups first
+  // Cards sharing (levelBlockIdx, instanceIndex) must land on the exact same (day, period).
+  const syncGroupMap = new Map<string, number[]>();
+  const nonSyncUnlockedIndices: number[] = [];
+  for (const idx of unlockedIndices) {
+    const c = ctx.cards[idx];
+    if (c.levelBlockIdx >= 0) {
+      const key = `${c.levelBlockIdx}::${c.instanceIndex}`;
+      const list = syncGroupMap.get(key) ?? [];
+      list.push(idx);
+      syncGroupMap.set(key, list);
+    } else {
+      nonSyncUnlockedIndices.push(idx);
+    }
+  }
+
   let placedCount = lockedCount;
+  const syncGroups = Array.from(syncGroupMap.values());
+
+  const placeSyncGroup = (groupIdx: number): boolean => {
+    if (options.shouldCancel?.()) return false;
+    if (groupIdx >= syncGroups.length) return true;
+
+    const cardIndices = syncGroups[groupIdx];
+    const candidateSlots: { slot: number; roomIndices: number[]; score: number }[] = [];
+
+    for (let s = 0; s < ctx.totalSlots; s++) {
+      let allStaticOk = true;
+      for (const cIdx of cardIndices) {
+        if (ctx.cards[cIdx].staticValidStarts[s] === 0) {
+          allStaticOk = false;
+          break;
+        }
+      }
+      if (!allStaticOk) continue;
+
+      // Try placing all cards in the group sequentially at slot `s` (handles room uniqueness too)
+      const chosenRooms: number[] = [];
+      let allPlaced = true;
+      let totalSoft = 0;
+      for (let k = 0; k < cardIndices.length; k++) {
+        const card = ctx.cards[cardIndices[k]];
+        let rIdx = -1;
+        if (ctx.classrooms.length > 0) {
+          rIdx = matrix.findAvailableRoom(card, s, card.fixedRoomIdx);
+          if (rIdx === -1) {
+            allPlaced = false;
+            break;
+          }
+        } else if (!matrix.canPlace(card, s, -1)) {
+          allPlaced = false;
+          break;
+        }
+        matrix.place(card, s, rIdx);
+        chosenRooms.push(rIdx);
+        totalSoft += scorePlacementSoft(ctx, card, s, rIdx, placements);
+      }
+
+      // Rollback temporary test placements
+      for (let k = chosenRooms.length - 1; k >= 0; k--) {
+        matrix.unplace(ctx.cards[cardIndices[k]], s, chosenRooms[k]);
+      }
+
+      if (allPlaced) {
+        candidateSlots.push({ slot: s, roomIndices: chosenRooms, score: totalSoft + rng() * 2 });
+      }
+    }
+
+    candidateSlots.sort((a, b) => a.score - b.score);
+
+    for (const cand of candidateSlots) {
+      for (let k = 0; k < cardIndices.length; k++) {
+        const cIdx = cardIndices[k];
+        matrix.place(ctx.cards[cIdx], cand.slot, cand.roomIndices[k]);
+        placements[cIdx] = { slot: cand.slot, roomIdx: cand.roomIndices[k] };
+        placedCount++;
+      }
+
+      if (placeSyncGroup(groupIdx + 1)) {
+        return true;
+      }
+
+      for (let k = cardIndices.length - 1; k >= 0; k--) {
+        const cIdx = cardIndices[k];
+        matrix.unplace(ctx.cards[cIdx], cand.slot, cand.roomIndices[k]);
+        placements[cIdx] = { slot: -1, roomIdx: -1 };
+        placedCount--;
+      }
+    }
+
+    return false;
+  };
+
+  if (syncGroups.length > 0) {
+    placeSyncGroup(0);
+  }
+
+  // Stage 1B: Constructive Heuristic with MRV + Forward Checking + Bounded Backtracking
   let backtrackSteps = 0;
   let lastReportTime = performance.now();
-  const remaining = new Set<number>(unlockedIndices);
+  const remaining = new Set<number>(nonSyncUnlockedIndices);
 
   const pickNextMrvCard = (): number | null => {
     let bestIdx: number | null = null;
@@ -554,7 +650,8 @@ export function solveTimetable(project: TimetableProject, options: SolverOptions
   }
 
   // Stage 2: Simulated Annealing for Soft Constraint Optimization
-  const movableIndices = unlockedIndices.filter((idx) => placements[idx].slot !== -1);
+  // Keep LevelBlock synchronized cards fixed in their synchronized slots during single-card SA
+  const movableIndices = nonSyncUnlockedIndices.filter((idx) => placements[idx].slot !== -1);
   let currentPenalty = computeTotalSoftPenalty(ctx, placements);
   let bestPenalty = currentPenalty;
   let bestPlacements = placements.map((p) => ({ ...p }));

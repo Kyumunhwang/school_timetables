@@ -127,7 +127,7 @@ export const LessonCardView: React.FC<LessonCardViewProps> = React.memo(
           </button>
         </div>
 
-        {/* Center: Subject Short */}
+        {/* Center: Subject Short (+ optional Course/Level Label) */}
         <div
           style={{
             fontWeight: 700,
@@ -140,6 +140,11 @@ export const LessonCardView: React.FC<LessonCardViewProps> = React.memo(
           }}
         >
           {subj?.short ?? 'SUBJ'}
+          {lesson.courseLabel && (
+            <span style={{ fontSize: '9px', fontWeight: 500, display: 'block', opacity: 0.92 }}>
+              {lesson.courseLabel}
+            </span>
+          )}
         </div>
 
         {/* Bottom row: Teacher & Room */}

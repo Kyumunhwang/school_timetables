@@ -4,7 +4,7 @@ import { createId } from '../engine/cardSync';
 import { DEFAULT_DAY_NAMES, SUBJECT_COLOR_PALETTE } from '../engine/constants';
 import { getTotalSlots, normalizeTimeOff, toSlotIndex } from '../engine/slotUtils';
 import { useTimetableStore } from '../store/useTimetableStore';
-import type { ElectiveBlock, FixedBlock, Lesson } from '../types/timetable';
+import type { ElectiveBlock, FixedBlock, Lesson, LevelBlock } from '../types/timetable';
 import { TimeOffMatrix } from './TimeOffMatrix';
 
 export const EntityModals: React.FC = () => {
@@ -27,6 +27,8 @@ export const EntityModals: React.FC = () => {
   const deleteFixedBlock = useTimetableStore((s) => s.deleteFixedBlock);
   const upsertElectiveBlock = useTimetableStore((s) => s.upsertElectiveBlock);
   const deleteElectiveBlock = useTimetableStore((s) => s.deleteElectiveBlock);
+  const upsertLevelBlock = useTimetableStore((s) => s.upsertLevelBlock);
+  const deleteLevelBlock = useTimetableStore((s) => s.deleteLevelBlock);
   const updateEntityTimeOff = useTimetableStore((s) => s.updateEntityTimeOff);
   const preScheduleTeacher = useTimetableStore((s) => s.preScheduleTeacher);
 
@@ -49,20 +51,28 @@ export const EntityModals: React.FC = () => {
 
   const [teacherName, setTeacherName] = useState('');
   const [teacherShort, setTeacherShort] = useState('');
+  const [assigningTeacherId, setAssigningTeacherId] = useState<string | null>(null);
+  const [assignSubjectId, setAssignSubjectId] = useState('');
+  const [assignClassIds, setAssignClassIds] = useState<string[]>([]);
+  const [assignCourseLabel, setAssignCourseLabel] = useState('');
 
   const [lessonSubjId, setLessonSubjId] = useState('');
   const [lessonTeacherId, setLessonTeacherId] = useState('');
   const [lessonClassId, setLessonClassId] = useState('');
+  const [lessonExtraClassIds, setLessonExtraClassIds] = useState<string[]>([]);
   const [lessonRoomId, setLessonRoomId] = useState('');
   const [lessonCount, setLessonCount] = useState(3);
   const [lessonLength, setLessonLength] = useState<1 | 2 | 3>(1);
   const [lessonElectiveId, setLessonElectiveId] = useState('');
+  const [lessonLevelId, setLessonLevelId] = useState('');
+  const [lessonCourseLabel, setLessonCourseLabel] = useState('');
 
   const [fbName, setFbName] = useState('');
   const [fbShort, setFbShort] = useState('');
   const [fbColor, setFbColor] = useState('#64748B');
 
   const [ebName, setEbName] = useState('');
+  const [lbName, setLbName] = useState('');
 
   if (!activeModal) return null;
 
@@ -70,6 +80,7 @@ export const EntityModals: React.FC = () => {
 
   const closeModal = () => {
     setSelectedTimeOffId(null);
+    setAssigningTeacherId(null);
     setWarningMsg(null);
     setInfoMsg(null);
     setActiveModal(null);
@@ -386,6 +397,111 @@ export const EntityModals: React.FC = () => {
                 </tbody>
               </table>
 
+              {assigningTeacherId &&
+                (() => {
+                  const target = project.teachers.find((x) => x.id === assigningTeacherId);
+                  if (!target) return null;
+                  return (
+                    <div
+                      style={{
+                        marginTop: '12px',
+                        padding: '10px',
+                        background: '#eff6ff',
+                        border: '1px solid #93c5fd',
+                        borderRadius: '6px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong style={{ fontSize: '12.5px' }}>
+                          Assign Subject / Grade / Level to {target.name}
+                        </strong>
+                        <button
+                          className="btn"
+                          style={{ padding: '2px 6px' }}
+                          onClick={() => setAssigningTeacherId(null)}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                        <select
+                          className="select"
+                          value={assignSubjectId || project.subjects[0]?.id || ''}
+                          onChange={(e) => setAssignSubjectId(e.target.value)}
+                        >
+                          {project.subjects.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          className="input"
+                          style={{ minWidth: '220px' }}
+                          placeholder="Level / Course (e.g. English Level A, English I Regular)"
+                          value={assignCourseLabel}
+                          onChange={(e) => setAssignCourseLabel(e.target.value)}
+                        />
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', fontSize: '11.5px' }}>
+                        <strong>Grades / Classes:</strong>
+                        {project.classes.map((c) => (
+                          <label key={c.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                            <input
+                              type="checkbox"
+                              checked={assignClassIds.includes(c.id)}
+                              onChange={(e) => {
+                                setAssignClassIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, c.id]
+                                    : prev.filter((id) => id !== c.id)
+                                );
+                              }}
+                            />
+                            {c.short}
+                          </label>
+                        ))}
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            const sId = assignSubjectId || project.subjects[0]?.id;
+                            if (!sId || assignClassIds.length === 0) {
+                              setWarningMsg('Select a subject and at least one grade/class.');
+                              return;
+                            }
+                            setWarningMsg(null);
+                            const nextAssign = [
+                              ...(target.assignments ?? []),
+                              {
+                                id: createId('ta'),
+                                subjectId: sId,
+                                classIds: assignClassIds,
+                                courseLabel: assignCourseLabel.trim() || undefined,
+                              },
+                            ];
+                            const nextSubjIds = Array.from(
+                              new Set([...target.subjectIds, sId])
+                            );
+                            upsertTeacher({
+                              ...target,
+                              assignments: nextAssign,
+                              subjectIds: nextSubjIds,
+                            });
+                            setAssignCourseLabel('');
+                            setAssignClassIds([]);
+                          }}
+                        >
+                          <Plus size={13} /> Save Assignment
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
               {selectedTimeOffId &&
                 (() => {
                   const target = project.subjects.find((x) => x.id === selectedTimeOffId);
@@ -474,6 +590,111 @@ export const EntityModals: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+
+              {assigningTeacherId &&
+                (() => {
+                  const target = project.teachers.find((x) => x.id === assigningTeacherId);
+                  if (!target) return null;
+                  return (
+                    <div
+                      style={{
+                        marginTop: '12px',
+                        padding: '10px',
+                        background: '#eff6ff',
+                        border: '1px solid #93c5fd',
+                        borderRadius: '6px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong style={{ fontSize: '12.5px' }}>
+                          Assign Subject / Grade / Level to {target.name}
+                        </strong>
+                        <button
+                          className="btn"
+                          style={{ padding: '2px 6px' }}
+                          onClick={() => setAssigningTeacherId(null)}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                        <select
+                          className="select"
+                          value={assignSubjectId || project.subjects[0]?.id || ''}
+                          onChange={(e) => setAssignSubjectId(e.target.value)}
+                        >
+                          {project.subjects.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          className="input"
+                          style={{ minWidth: '220px' }}
+                          placeholder="Level / Course (e.g. English Level A, English I Regular)"
+                          value={assignCourseLabel}
+                          onChange={(e) => setAssignCourseLabel(e.target.value)}
+                        />
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', fontSize: '11.5px' }}>
+                        <strong>Grades / Classes:</strong>
+                        {project.classes.map((c) => (
+                          <label key={c.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                            <input
+                              type="checkbox"
+                              checked={assignClassIds.includes(c.id)}
+                              onChange={(e) => {
+                                setAssignClassIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, c.id]
+                                    : prev.filter((id) => id !== c.id)
+                                );
+                              }}
+                            />
+                            {c.short}
+                          </label>
+                        ))}
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            const sId = assignSubjectId || project.subjects[0]?.id;
+                            if (!sId || assignClassIds.length === 0) {
+                              setWarningMsg('Select a subject and at least one grade/class.');
+                              return;
+                            }
+                            setWarningMsg(null);
+                            const nextAssign = [
+                              ...(target.assignments ?? []),
+                              {
+                                id: createId('ta'),
+                                subjectId: sId,
+                                classIds: assignClassIds,
+                                courseLabel: assignCourseLabel.trim() || undefined,
+                              },
+                            ];
+                            const nextSubjIds = Array.from(
+                              new Set([...target.subjectIds, sId])
+                            );
+                            upsertTeacher({
+                              ...target,
+                              assignments: nextAssign,
+                              subjectIds: nextSubjIds,
+                            });
+                            setAssignCourseLabel('');
+                            setAssignClassIds([]);
+                          }}
+                        >
+                          <Plus size={13} /> Save Assignment
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
 
               {selectedTimeOffId &&
                 (() => {
@@ -569,6 +790,111 @@ export const EntityModals: React.FC = () => {
                 </tbody>
               </table>
 
+              {assigningTeacherId &&
+                (() => {
+                  const target = project.teachers.find((x) => x.id === assigningTeacherId);
+                  if (!target) return null;
+                  return (
+                    <div
+                      style={{
+                        marginTop: '12px',
+                        padding: '10px',
+                        background: '#eff6ff',
+                        border: '1px solid #93c5fd',
+                        borderRadius: '6px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong style={{ fontSize: '12.5px' }}>
+                          Assign Subject / Grade / Level to {target.name}
+                        </strong>
+                        <button
+                          className="btn"
+                          style={{ padding: '2px 6px' }}
+                          onClick={() => setAssigningTeacherId(null)}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                        <select
+                          className="select"
+                          value={assignSubjectId || project.subjects[0]?.id || ''}
+                          onChange={(e) => setAssignSubjectId(e.target.value)}
+                        >
+                          {project.subjects.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          className="input"
+                          style={{ minWidth: '220px' }}
+                          placeholder="Level / Course (e.g. English Level A, English I Regular)"
+                          value={assignCourseLabel}
+                          onChange={(e) => setAssignCourseLabel(e.target.value)}
+                        />
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', fontSize: '11.5px' }}>
+                        <strong>Grades / Classes:</strong>
+                        {project.classes.map((c) => (
+                          <label key={c.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                            <input
+                              type="checkbox"
+                              checked={assignClassIds.includes(c.id)}
+                              onChange={(e) => {
+                                setAssignClassIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, c.id]
+                                    : prev.filter((id) => id !== c.id)
+                                );
+                              }}
+                            />
+                            {c.short}
+                          </label>
+                        ))}
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            const sId = assignSubjectId || project.subjects[0]?.id;
+                            if (!sId || assignClassIds.length === 0) {
+                              setWarningMsg('Select a subject and at least one grade/class.');
+                              return;
+                            }
+                            setWarningMsg(null);
+                            const nextAssign = [
+                              ...(target.assignments ?? []),
+                              {
+                                id: createId('ta'),
+                                subjectId: sId,
+                                classIds: assignClassIds,
+                                courseLabel: assignCourseLabel.trim() || undefined,
+                              },
+                            ];
+                            const nextSubjIds = Array.from(
+                              new Set([...target.subjectIds, sId])
+                            );
+                            upsertTeacher({
+                              ...target,
+                              assignments: nextAssign,
+                              subjectIds: nextSubjIds,
+                            });
+                            setAssignCourseLabel('');
+                            setAssignClassIds([]);
+                          }}
+                        >
+                          <Plus size={13} /> Save Assignment
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
               {selectedTimeOffId &&
                 (() => {
                   const target = project.classrooms.find((x) => x.id === selectedTimeOffId);
@@ -635,6 +961,7 @@ export const EntityModals: React.FC = () => {
                   <tr>
                     <th>Name</th>
                     <th>Short</th>
+                    <th>Teaching Assignments (Subject · Grades · Level)</th>
                     <th>Available Days</th>
                     <th>Max/Day</th>
                     <th>Max Gaps</th>
@@ -644,10 +971,85 @@ export const EntityModals: React.FC = () => {
                 <tbody>
                   {project.teachers.map((t) => {
                     const normTo = normalizeTimeOff(t.timeOff, totalSlots);
+                    const assignments = t.assignments ?? [];
                     return (
                       <tr key={t.id}>
                         <td>{t.name}</td>
                         <td><strong>{t.short}</strong></td>
+                        <td>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                              {assignments.map((a) => {
+                                const subjShort =
+                                  project.subjects.find((s) => s.id === a.subjectId)?.short ??
+                                  a.subjectId;
+                                const clsText = a.classIds
+                                  .map(
+                                    (cid) =>
+                                      project.classes.find((c) => c.id === cid)?.short ?? cid
+                                  )
+                                  .join(',');
+                                return (
+                                  <span
+                                    key={a.id}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '4px',
+                                      padding: '2px 6px',
+                                      borderRadius: '4px',
+                                      background: '#e0f2fe',
+                                      color: '#0369a1',
+                                      fontSize: '11px',
+                                      fontWeight: 600,
+                                    }}
+                                  >
+                                    {clsText || 'All'} · {subjShort}
+                                    {a.courseLabel ? ` (${a.courseLabel})` : ''}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const nextAssign = assignments.filter((x) => x.id !== a.id);
+                                        const nextSubjIds = Array.from(
+                                          new Set(nextAssign.map((x) => x.subjectId))
+                                        );
+                                        upsertTeacher({
+                                          ...t,
+                                          assignments: nextAssign,
+                                          subjectIds: nextSubjIds,
+                                        });
+                                      }}
+                                      style={{
+                                        border: 'none',
+                                        background: 'transparent',
+                                        color: '#0369a1',
+                                        cursor: 'pointer',
+                                        padding: 0,
+                                        fontWeight: 700,
+                                      }}
+                                      title="Remove assignment"
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                );
+                              })}
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: '1px 6px', fontSize: '11px' }}
+                                onClick={() => {
+                                  setAssigningTeacherId(t.id);
+                                  setAssignSubjectId(project.subjects[0]?.id ?? '');
+                                  setAssignClassIds([]);
+                                  setAssignCourseLabel('');
+                                }}
+                              >
+                                + Assign
+                              </button>
+                            </div>
+                          </div>
+                        </td>
                         <td>
                           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                             {project.school.dayNames
@@ -749,6 +1151,111 @@ export const EntityModals: React.FC = () => {
                 </tbody>
               </table>
 
+              {assigningTeacherId &&
+                (() => {
+                  const target = project.teachers.find((x) => x.id === assigningTeacherId);
+                  if (!target) return null;
+                  return (
+                    <div
+                      style={{
+                        marginTop: '12px',
+                        padding: '10px',
+                        background: '#eff6ff',
+                        border: '1px solid #93c5fd',
+                        borderRadius: '6px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong style={{ fontSize: '12.5px' }}>
+                          Assign Subject / Grade / Level to {target.name}
+                        </strong>
+                        <button
+                          className="btn"
+                          style={{ padding: '2px 6px' }}
+                          onClick={() => setAssigningTeacherId(null)}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                        <select
+                          className="select"
+                          value={assignSubjectId || project.subjects[0]?.id || ''}
+                          onChange={(e) => setAssignSubjectId(e.target.value)}
+                        >
+                          {project.subjects.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          className="input"
+                          style={{ minWidth: '220px' }}
+                          placeholder="Level / Course (e.g. English Level A, English I Regular)"
+                          value={assignCourseLabel}
+                          onChange={(e) => setAssignCourseLabel(e.target.value)}
+                        />
+                      </div>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', fontSize: '11.5px' }}>
+                        <strong>Grades / Classes:</strong>
+                        {project.classes.map((c) => (
+                          <label key={c.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                            <input
+                              type="checkbox"
+                              checked={assignClassIds.includes(c.id)}
+                              onChange={(e) => {
+                                setAssignClassIds((prev) =>
+                                  e.target.checked
+                                    ? [...prev, c.id]
+                                    : prev.filter((id) => id !== c.id)
+                                );
+                              }}
+                            />
+                            {c.short}
+                          </label>
+                        ))}
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            const sId = assignSubjectId || project.subjects[0]?.id;
+                            if (!sId || assignClassIds.length === 0) {
+                              setWarningMsg('Select a subject and at least one grade/class.');
+                              return;
+                            }
+                            setWarningMsg(null);
+                            const nextAssign = [
+                              ...(target.assignments ?? []),
+                              {
+                                id: createId('ta'),
+                                subjectId: sId,
+                                classIds: assignClassIds,
+                                courseLabel: assignCourseLabel.trim() || undefined,
+                              },
+                            ];
+                            const nextSubjIds = Array.from(
+                              new Set([...target.subjectIds, sId])
+                            );
+                            upsertTeacher({
+                              ...target,
+                              assignments: nextAssign,
+                              subjectIds: nextSubjIds,
+                            });
+                            setAssignCourseLabel('');
+                            setAssignClassIds([]);
+                          }}
+                        >
+                          <Plus size={13} /> Save Assignment
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
               {selectedTimeOffId &&
                 (() => {
                   const target = project.teachers.find((x) => x.id === selectedTimeOffId);
@@ -837,17 +1344,41 @@ export const EntityModals: React.FC = () => {
                 </select>
                 <select
                   className="select"
-                  value={lessonElectiveId}
-                  onChange={(e) => setLessonElectiveId(e.target.value)}
-                  title="Assign to an Elective Block (allows parallel co-scheduling)"
+                  value={lessonElectiveId ? `elec:${lessonElectiveId}` : lessonLevelId ? `lvl:${lessonLevelId}` : ''}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val.startsWith('elec:')) {
+                      setLessonElectiveId(val.slice(5));
+                      setLessonLevelId('');
+                    } else if (val.startsWith('lvl:')) {
+                      setLessonLevelId(val.slice(4));
+                      setLessonElectiveId('');
+                    } else {
+                      setLessonElectiveId('');
+                      setLessonLevelId('');
+                    }
+                  }}
+                  title="Assign to an Elective Block or Level Sync Block"
                 >
                   <option value="">Regular Lesson</option>
                   {(project.electiveBlocks ?? []).map((eb) => (
-                    <option key={eb.id} value={eb.id}>
+                    <option key={eb.id} value={`elec:${eb.id}`}>
                       Elective: {eb.name}
                     </option>
                   ))}
+                  {(project.levelBlocks ?? []).map((lb) => (
+                    <option key={lb.id} value={`lvl:${lb.id}`}>
+                      Level Sync: {lb.name}
+                    </option>
+                  ))}
                 </select>
+                <input
+                  className="input"
+                  placeholder="Course / Level Label (e.g. Level A, Honors)"
+                  style={{ width: '185px' }}
+                  value={lessonCourseLabel}
+                  onChange={(e) => setLessonCourseLabel(e.target.value)}
+                />
                 <button
                   className="btn btn-primary"
                   onClick={() => {
@@ -859,28 +1390,86 @@ export const EntityModals: React.FC = () => {
                       return;
                     }
                     setWarningMsg(null);
+                    const allClassIds = Array.from(new Set([cId, ...lessonExtraClassIds]));
                     const newLesson: Lesson = {
                       id: createId('les'),
                       subjectId: sId,
                       teacherIds: [tId],
-                      classTargets: [{ classId: cId }],
+                      classTargets: allClassIds.map((cid) => ({ classId: cid })),
                       roomIds: lessonRoomId ? [lessonRoomId] : [],
                       countPerWeek: lessonCount,
                       length: lessonLength,
                       electiveBlockId: lessonElectiveId || undefined,
+                      levelBlockId: lessonLevelId || undefined,
+                      courseLabel: lessonCourseLabel.trim() || undefined,
                     };
                     upsertLesson(newLesson);
+                    setLessonExtraClassIds([]);
+                    setLessonCourseLabel('');
                   }}
                 >
                   <Plus size={14} /> Add Lesson
                 </button>
               </div>
 
+              {/* Quick-fill from selected teacher's teaching assignments */}
+              {(() => {
+                const activeTeacherId = lessonTeacherId || project.teachers[0]?.id;
+                const activeTeacher = project.teachers.find((t) => t.id === activeTeacherId);
+                const assigns = activeTeacher?.assignments ?? [];
+                if (assigns.length === 0) return null;
+                return (
+                  <div
+                    style={{
+                      marginBottom: '10px',
+                      padding: '6px 10px',
+                      background: '#f0f9ff',
+                      border: '1px solid #bae6fd',
+                      borderRadius: '5px',
+                      display: 'flex',
+                      gap: '6px',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      fontSize: '11.5px',
+                    }}
+                  >
+                    <strong>{activeTeacher?.short} Assignments (Click to Fill):</strong>
+                    {assigns.map((a) => {
+                      const sShort =
+                        project.subjects.find((s) => s.id === a.subjectId)?.short ?? a.subjectId;
+                      const cText = a.classIds
+                        .map((cid) => project.classes.find((c) => c.id === cid)?.short ?? cid)
+                        .join(',');
+                      return (
+                        <button
+                          key={a.id}
+                          type="button"
+                          className="btn"
+                          style={{ padding: '2px 8px', fontSize: '11px' }}
+                          onClick={() => {
+                            setLessonSubjId(a.subjectId);
+                            if (a.classIds.length > 0) {
+                              setLessonClassId(a.classIds[0]);
+                              setLessonExtraClassIds(a.classIds.slice(1));
+                            }
+                            setLessonCourseLabel(a.courseLabel ?? '');
+                          }}
+                        >
+                          {cText} · {sShort}
+                          {a.courseLabel ? ` (${a.courseLabel})` : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
               <table className="data-table">
                 <thead>
                   <tr>
                     <th>Class</th>
                     <th>Subject</th>
+                    <th>Course / Level</th>
                     <th>Teacher</th>
                     <th>Room</th>
                     <th>Count / Wk</th>
@@ -907,11 +1496,19 @@ export const EntityModals: React.FC = () => {
                     const eb = l.electiveBlockId
                       ? (project.electiveBlocks ?? []).find((x) => x.id === l.electiveBlockId)
                       : undefined;
+                    const lb = l.levelBlockId
+                      ? (project.levelBlocks ?? []).find((x) => x.id === l.levelBlockId)
+                      : undefined;
 
                     return (
                       <tr key={l.id}>
                         <td><strong>{cNames}</strong></td>
                         <td>{subj?.name ?? l.subjectId}</td>
+                        <td>
+                          <span style={{ fontSize: '11.5px', color: '#0f172a', fontWeight: l.courseLabel ? 600 : 400 }}>
+                            {l.courseLabel || '—'}
+                          </span>
+                        </td>
                         <td>{tNames}</td>
                         <td>{rNames}</td>
                         <td>
@@ -932,8 +1529,14 @@ export const EntityModals: React.FC = () => {
                         </td>
                         <td>{l.length}P</td>
                         <td>
-                          <span style={{ fontSize: '11px', color: eb ? '#2563eb' : '#64748b', fontWeight: eb ? 600 : 400 }}>
-                            {eb ? eb.name : 'Regular'}
+                          <span
+                            style={{
+                              fontSize: '11px',
+                              color: eb ? '#2563eb' : lb ? '#7c3aed' : '#64748b',
+                              fontWeight: eb || lb ? 600 : 400,
+                            }}
+                          >
+                            {eb ? eb.name : lb ? `Sync: ${lb.name}` : 'Regular'}
                           </span>
                         </td>
                         <td>
@@ -1215,6 +1818,115 @@ export const EntityModals: React.FC = () => {
                         ))}
                       </tbody>
                     </table>
+                  </div>
+                ))}
+              </section>
+
+              {/* Section 3: Level / Sync Blocks (Co-Scheduled Teachers & Disjoint Groups) */}
+              <section style={{ border: '1px solid #cbd5e1', borderRadius: '6px', padding: '12px', background: '#f8fafc' }}>
+                <h3 style={{ margin: '0 0 8px 0', fontSize: '13.5px' }}>
+                  3. Level / Sync Blocks (Co-Scheduled Teachers at Same Day/Period &amp; Disjoint Groups)
+                </h3>
+                <div style={{ display: 'flex', gap: '8px', marginBottom: '12px', alignItems: 'center' }}>
+                  <input
+                    className="input"
+                    placeholder="Level Block Name (e.g. MS English Level)"
+                    value={lbName}
+                    onChange={(e) => setLbName(e.target.value)}
+                  />
+                  <button
+                    className="btn btn-primary"
+                    onClick={() => {
+                      if (!lbName.trim()) {
+                        setWarningMsg('Level Block Name is required.');
+                        return;
+                      }
+                      setWarningMsg(null);
+                      const nlb: LevelBlock = {
+                        id: createId('lb'),
+                        name: lbName.trim(),
+                        classIds: [],
+                        teacherIds: [],
+                        disjointBlockIds: [],
+                      };
+                      upsertLevelBlock(nlb);
+                      setLbName('');
+                    }}
+                  >
+                    <Plus size={14} /> Add Level Block
+                  </button>
+                </div>
+
+                {(project.levelBlocks ?? []).map((lb) => (
+                  <div
+                    key={lb.id}
+                    style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '10px', marginBottom: '10px' }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                      <strong>{lb.name}</strong>
+                      <button className="btn btn-danger" onClick={() => deleteLevelBlock(lb.id)}>
+                        <Trash2 size={13} /> Delete
+                      </button>
+                    </div>
+
+                    <div style={{ fontSize: '11.5px', marginBottom: '6px', display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                      <strong>Participating Classes:</strong>
+                      {project.classes.map((c) => (
+                        <label key={c.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                          <input
+                            type="checkbox"
+                            checked={lb.classIds.includes(c.id)}
+                            onChange={(e) => {
+                              const next = e.target.checked
+                                ? [...lb.classIds, c.id]
+                                : lb.classIds.filter((id) => id !== c.id);
+                              upsertLevelBlock({ ...lb, classIds: next });
+                            }}
+                          />
+                          {c.short}
+                        </label>
+                      ))}
+                    </div>
+
+                    <div style={{ fontSize: '11.5px', marginBottom: '6px', display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                      <strong>Co-Scheduled Teachers:</strong>
+                      {project.teachers.map((t) => (
+                        <label key={t.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                          <input
+                            type="checkbox"
+                            checked={lb.teacherIds.includes(t.id)}
+                            onChange={(e) => {
+                              const next = e.target.checked
+                                ? [...lb.teacherIds, t.id]
+                                : lb.teacherIds.filter((id) => id !== t.id);
+                              upsertLevelBlock({ ...lb, teacherIds: next });
+                            }}
+                          />
+                          {t.short}
+                        </label>
+                      ))}
+                    </div>
+
+                    <div style={{ fontSize: '11.5px', display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                      <strong>Cannot Overlap With (Disjoint):</strong>
+                      {(project.levelBlocks ?? [])
+                        .filter((other) => other.id !== lb.id)
+                        .map((other) => (
+                          <label key={other.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                            <input
+                              type="checkbox"
+                              checked={lb.disjointBlockIds.includes(other.id)}
+                              onChange={(e) => {
+                                const next = e.target.checked
+                                  ? [...lb.disjointBlockIds, other.id]
+                                  : lb.disjointBlockIds.filter((id) => id !== other.id);
+                                upsertLevelBlock({ ...lb, disjointBlockIds: next });
+                              }}
+                            />
+                            {other.name}
+                          </label>
+                        ))}
+                    </div>
                   </div>
                 ))}
               </section>

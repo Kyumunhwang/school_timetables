@@ -52,11 +52,20 @@ export interface Classroom {
   timeOff: TimeOffState[];
 }
 
+export interface TeacherAssignment {
+  id: string;
+  subjectId: string;
+  classIds: string[];
+  /** Specific level or course title (e.g., "English Level A", "English I Regular", "English II Honors") */
+  courseLabel?: string;
+}
+
 export interface Teacher {
   id: string;
   name: string;
   short: string;
   subjectIds: string[];
+  assignments?: TeacherAssignment[];
   minPerDay: number;
   maxPerDay: number;
   maxGapsPerDay: number;
@@ -80,6 +89,21 @@ export interface Lesson {
   length: 1 | 2 | 3;
   /** Optional ElectiveBlock ID: allows parallel co-scheduling across target classes within block slots. */
   electiveBlockId?: string;
+  /** Optional LevelBlock ID: forces all lessons in the same block & instanceIndex to run at the exact same day/period. */
+  levelBlockId?: string;
+  /** Optional level/course label displayed on cards & printouts (e.g., "Level A", "Honors"). */
+  courseLabel?: string;
+}
+
+export interface LevelBlock {
+  id: string;
+  name: string;
+  /** Classes participating in this level-grouped subject (e.g. M6, M7, M8). */
+  classIds: string[];
+  /** Teachers who must all be scheduled at the exact same time for this level block. */
+  teacherIds: string[];
+  /** Other LevelBlock IDs that MUST NOT be scheduled at the same time (e.g. MS English vs HS English). */
+  disjointBlockIds: string[];
 }
 
 export interface FixedBlock {
@@ -126,6 +150,7 @@ export interface TimetableProject {
   cards: Card[];
   fixedBlocks?: FixedBlock[];
   electiveBlocks?: ElectiveBlock[];
+  levelBlocks?: LevelBlock[];
 }
 
 export type ConflictSeverity = 'hard' | 'soft';
@@ -145,7 +170,9 @@ export interface ConflictItem {
     | 'teacher_daily_limit'
     | 'morning_preference'
     | 'fixed_block_clash'
-    | 'elective_block_rule';
+    | 'elective_block_rule'
+    | 'level_disjoint_clash'
+    | 'level_sync_mismatch';
   message: string;
   day?: number;
   period?: number;

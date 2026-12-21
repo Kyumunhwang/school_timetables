@@ -367,4 +367,114 @@ describe('QA.md Verification Suite', () => {
       expect(after.isLocked).toBe(true);
     }
   });
+
+  it('6.5 LevelBlocks synchronize 3 MS English teachers, 2 HS English teachers, and keep MS vs HS disjoint', () => {
+    const proj = createDefaultSchoolProject();
+    // 3 MS English lessons (M6, M7, M8) with 3 different teachers + 2 HS English lessons (H9, H10) with 2 teachers
+    proj.levelBlocks = [
+      {
+        id: 'lb_ms_eng',
+        name: 'MS English Level (M6-M8)',
+        classIds: ['c_m6', 'c_m7', 'c_m8'],
+        teacherIds: ['t_kim', 't_lee', 't_park'],
+        disjointBlockIds: ['lb_hs_eng'],
+      },
+      {
+        id: 'lb_hs_eng',
+        name: 'HS English Level (H9-H10)',
+        classIds: ['c_h9', 'c_h10'],
+        teacherIds: ['t_choi', 't_jung'],
+        disjointBlockIds: ['lb_ms_eng'],
+      },
+    ];
+
+    proj.lessons = [
+      // MS English (3 teachers, 4 periods/week)
+      {
+        id: 'l_ms_eng_1',
+        subjectId: 's_eng',
+        teacherIds: ['t_kim'],
+        classTargets: [{ classId: 'c_m6' }],
+        roomIds: ['r_202'],
+        countPerWeek: 4,
+        length: 1,
+        levelBlockId: 'lb_ms_eng',
+      },
+      {
+        id: 'l_ms_eng_2',
+        subjectId: 's_eng',
+        teacherIds: ['t_lee'],
+        classTargets: [{ classId: 'c_m7' }],
+        roomIds: ['r_203'],
+        countPerWeek: 4,
+        length: 1,
+        levelBlockId: 'lb_ms_eng',
+      },
+      {
+        id: 'l_ms_eng_3',
+        subjectId: 's_eng',
+        teacherIds: ['t_park'],
+        classTargets: [{ classId: 'c_m8' }],
+        roomIds: ['r_204'],
+        countPerWeek: 4,
+        length: 1,
+        levelBlockId: 'lb_ms_eng',
+      },
+      // HS English (2 teachers, 4 periods/week)
+      {
+        id: 'l_hs_eng_1',
+        subjectId: 's_eng',
+        teacherIds: ['t_choi'],
+        classTargets: [{ classId: 'c_h9' }],
+        roomIds: ['r_205'],
+        countPerWeek: 4,
+        length: 1,
+        levelBlockId: 'lb_hs_eng',
+      },
+      {
+        id: 'l_hs_eng_2',
+        subjectId: 's_eng',
+        teacherIds: ['t_jung'],
+        classTargets: [{ classId: 'c_h10' }],
+        roomIds: ['r_206'],
+        countPerWeek: 4,
+        length: 1,
+        levelBlockId: 'lb_hs_eng',
+      },
+    ];
+    proj.cards = syncCardsWithLessons(proj.lessons, []);
+
+    const res = solveTimetable(proj, { mode: 'generate' });
+    expect(res.success).toBe(true);
+    expect(res.progress.hardConflicts).toBe(0);
+
+    const msSlots = new Set<string>();
+    const hsSlots = new Set<string>();
+
+    // Verify MS 3 teachers share exact same (day, period) per instanceIndex
+    for (let idx = 0; idx < 4; idx++) {
+      const msGroup = res.cards.filter(
+        (c) =>
+          ['l_ms_eng_1', 'l_ms_eng_2', 'l_ms_eng_3'].includes(c.lessonId) &&
+          c.instanceIndex === idx
+      );
+      expect(msGroup.length).toBe(3);
+      const slotKey = `${msGroup[0].day}:${msGroup[0].period}`;
+      expect(msGroup.every((c) => `${c.day}:${c.period}` === slotKey)).toBe(true);
+      msSlots.add(slotKey);
+
+      const hsGroup = res.cards.filter(
+        (c) => ['l_hs_eng_1', 'l_hs_eng_2'].includes(c.lessonId) && c.instanceIndex === idx
+      );
+      expect(hsGroup.length).toBe(2);
+      const hsKey = `${hsGroup[0].day}:${hsGroup[0].period}`;
+      expect(hsGroup.every((c) => `${c.day}:${c.period}` === hsKey)).toBe(true);
+      hsSlots.add(hsKey);
+    }
+
+    // Verify MS English and HS English never overlap
+    for (const s of msSlots) {
+      expect(hsSlots.has(s)).toBe(false);
+    }
+  });
 });

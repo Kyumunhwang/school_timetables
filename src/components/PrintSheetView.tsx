@@ -142,7 +142,9 @@ export const PrintSheetView: React.FC<PrintSheetViewProps> = ({ project, target 
                               }}
                             >
                               <div style={{ fontWeight: 700, fontSize: '12px' }}>
-                                {subj?.name ?? subj?.short ?? 'Lesson'}
+                                {lesson.courseLabel
+                                  ? lesson.courseLabel
+                                  : subj?.name ?? subj?.short ?? 'Lesson'}
                               </div>
                               <div style={{ fontSize: '10px', opacity: 0.92 }}>
                                 {detailLine}

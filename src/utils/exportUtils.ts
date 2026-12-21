@@ -38,6 +38,7 @@ export function parseProjectFromJson(jsonText: string): TimetableProject {
     cards: syncCardsWithLessons(lessons, cards),
     fixedBlocks: Array.isArray(parsed.fixedBlocks) ? parsed.fixedBlocks : [],
     electiveBlocks: Array.isArray(parsed.electiveBlocks) ? parsed.electiveBlocks : [],
+    levelBlocks: Array.isArray(parsed.levelBlocks) ? parsed.levelBlocks : [],
   };
 }
 
@@ -74,7 +75,8 @@ export function exportTimetableToCsv(project: TimetableProject): string {
 
         for (const card of matchingCards) {
           const lesson = lessonById.get(card.lessonId)!;
-          const subj = subjectById.get(lesson.subjectId)?.name ?? '';
+          const subjBase = subjectById.get(lesson.subjectId)?.name ?? '';
+          const subj = lesson.courseLabel ? `${subjBase} (${lesson.courseLabel})` : subjBase;
           const tNames = lesson.teacherIds
             .map((tid) => teacherById.get(tid)?.name ?? tid)
             .join(' / ');
