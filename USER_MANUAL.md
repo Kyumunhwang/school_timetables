@@ -53,9 +53,9 @@
 
 | 구분 | **JSON 파일 (`Save JSON` / `Open`)** | **CSV 파일 (`CSV`)** |
 | :--- | :--- | :--- |
-| **주 용도** | 작업 **저장·백업·복원** 및 다른 PC로 이동, 외부 대량 데이터 입력 | 완성된 시간표를 **Microsoft Excel / Google Sheets**에서 열어보고 가공 |
-| **다시 불러오기** | **`Open` 버튼으로 100% 복원 가능** | **불러오기 불가** (완성표 내보내기 전용) |
-| **사용 방법** | 1. **`Save JSON`** 클릭 → `timetable-project.json` 저장<br>2. **`Open`** 클릭 → 저장한 `.json` 선택 시 모든 설정·규칙·카드·잠금 복원<br>3. 직접 JSON을 작성해 대량 입력하는 방법은 [3-1절](#3-1-json-프로젝트-파일-저장-및-불러오기-save-json--open) 참고 | 1. **`CSV`** 클릭 → `timetable-export.csv` 다운로드<br>2. Excel에서 더블클릭으로 열기 (`UTF-8 BOM` 포함으로 한글 안 깨짐)<br>3. `Class, Day, Period, Time, Subject, Teachers, Classroom, Locked` 열 확인 |
+| **주 용도** | 작업 **저장·백업·복원** 및 다른 PC로 이동, 외부 대량 데이터 입력 | 완성된 시간표를 **Microsoft Excel / Google Sheets**에서 열어보고 가공 및 **시간표 결과 재불러오기** |
+| **다시 불러오기** | **`Open` 버튼으로 100% 복원 가능** (색상·`Time off`·`Semester Rules`·미배치 카드 포함) | **`Import CSV` 버튼으로 배치된 시간표 복원 가능** *(단, 색상·`Time off`·`Semester Rules`는 현재 프로젝트 설정 유지)* |
+| **사용 방법** | 1. **`Save JSON`** 클릭 → `timetable-project.json` 저장<br>2. **`Open`** 클릭 → 저장한 `.json` 선택 시 모든 설정·규칙·카드·잠금 복원<br>3. 직접 JSON을 작성해 대량 입력하는 방법은 [3-1절](#3-1-json-프로젝트-파일-저장-및-불러오기-save-json--open) 참고 | 1. **`CSV`** 클릭 → `timetable-export.csv` 다운로드 (Excel에서 한글 안 깨짐)<br>2. 다른 PC에서 열려면 **`Import CSV`** 클릭 후 `.csv` 파일 선택<br>3. `Class, Day, Period, Time, Subject, Teachers, Classroom, Locked` 열 지원 |
 
 ---
 
@@ -69,7 +69,7 @@
      - `New`: 완전히 빈 새 시간표 프로젝트 시작
      - `Demo (S)` / `Demo (M)`: 소규모(3학급·5교사) 또는 중규모(12학급·20교사) 테스트용 샘플 데이터 즉시 불러오기 *(초기 실행 시에는 `Lighthouse International School` 기본 프리셋인 `M6~H12`, `Room 202~208`·특별실, `LTE`/`CA`/`Electives`/`Level` 블록이 자동 로드됩니다)*
      - `Open` / `Save JSON`: `.json` 프로젝트 파일 불러오기 및 저장
-     - `CSV`: 엑셀용(`UTF-8 BOM`) 시간표 내보내기
+     - `CSV` / `Import CSV`: 엑셀용(`UTF-8 BOM`) 시간표 내보내기 및 `.csv` 시간표 다시 불러오기
      - `Print ▼`: `All Classes`, `All Teachers`, `All Rooms`, `Current Grid View` 일괄 인쇄
      - `Manual`: 현재 상세 사용 설명서(`.md`) 다운로드
    - **Data & Constraints:** 학교 교시 설정(`School`), 과목(`Subjects`), 학급(`Classes`), 교실(`Rooms`), 교사(`Teachers`), 수업(`Lessons`), 학기별 고정/선택/레벨 규칙(`Semester Rules`)
@@ -280,11 +280,16 @@
 ```
 > **핵심 팁:** 외부에서 JSON을 직접 만들어 `Open`으로 불러올 때 `"cards": []`처럼 빈 배열로 두어도 앱이 자동으로 `lessons`의 `countPerWeek`만큼 미배치 카드를 생성해 줍니다. 또한 `timeOff`를 `[]`로 비워두면 모든 슬롯이 자동으로 `"O"`(가능)로 채워집니다. `timeOff` 배열의 인덱스는 `day * periodsPerDay + period` 공식(예: 월요일 1교시=`0`, 화요일 1교시=`7`)을 따릅니다.
 
-### 3-2. CSV 내보내기 (`CSV`) 및 Excel 활용법
+### 3-2. CSV 내보내기 (`CSV`) · 불러오기 (`Import CSV`) 및 Excel 활용법
 상단 리본의 **`CSV`** 버튼을 클릭하면 `timetable-export.csv` 파일이 다운로드됩니다.
 - **한글 깨짐 방지:** 파일 맨 앞에 **UTF-8 BOM(`\uFEFF`)** 이 포함되어 있어 Microsoft Excel에서 별도 인코딩 변환 없이 더블클릭만으로 한글과 영문이 깔끔하게 열립니다.
 - **출력 컬럼:** `Class`, `Day`, `Period`, `Time`, `Subject`, `Teachers`, `Classroom`, `Locked`
-- **활용:** 피벗 테이블이나 학교 학사행정 시스템 업로드용 기초 데이터로 바로 활용할 수 있습니다.
+- **CSV 파일 다시 불러오기 (`Import CSV`):**
+  - 다른 PC로 `.csv` 파일만 옮겼거나 Excel에서 시간표를 정리한 뒤 앱으로 다시 불러오려면, 상단 리본의 **`Import CSV`** 버튼을 클릭해 `.csv` 파일을 선택하세요.
+  - 현재 프로젝트의 학교 시간/과목 색상/규칙을 바탕으로 배치된 수업·교사·교실·잠금 상태(`YES`) 및 연속된 2연강/3연강 카드까지 자동으로 복원합니다. *(단, `Time off`나 `Semester Rules`, 미배치 카드까지 100% 백업하려면 여전히 **`Save JSON`** 사용을 권장합니다.)*
+- **웹 호스팅(Render) 및 다른 컴퓨터에서의 Import / Export:**
+  - `Save JSON`, `Open`, `CSV`, `Import CSV`는 모두 외부 서버로 파일을 전송하지 않고 **브라우저 내부에서만 처리**되므로, 로컬 PC(`http://localhost:3105`)와 Render 호스팅 사이트(`https://school-timetables.onrender.com/`) 모두에서 동일하게 안전하고 빠르게 작동합니다.
+  - 단, 브라우저 자동 저장(`LocalStorage`)은 인터넷 주소(도메인)별로 분리되므로 **로컬 ↔ Render 사이트 ↔ 다른 컴퓨터** 간에 작업을 옮길 때는 반드시 **`Save JSON` → `Open`** 을 사용해 주세요.
 
 ### 3-3. 브라우저 자동 저장 (`LocalStorage`)
 카드를 이동하거나 데이터를 수정할 때마다 브라우저 내부 저장소에 자동 저장되며, 하단 상태바 우측에 `Auto-saved at ...` 시각이 표시됩니다. 단, 브라우저 캐시를 삭제하거나 다른 PC에서 이어서 작업할 때는 반드시 **`Save JSON`**으로 파일 백업을 해 두세요.

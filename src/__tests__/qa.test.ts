@@ -9,7 +9,7 @@ import { toSlotIndex } from '../engine/slotUtils';
 import { solveTimetable } from '../engine/solver';
 import { evaluateCellForCard, validateTimetable } from '../engine/validator';
 import { useTimetableStore } from '../store/useTimetableStore';
-import { exportTimetableToCsv, parseProjectFromJson, serializeProjectToJson } from '../utils/exportUtils';
+import { exportTimetableToCsv, importProjectFromCsv, parseProjectFromJson, serializeProjectToJson } from '../utils/exportUtils';
 import { createDefaultSchoolProject, createMediumSchoolProject, createSmallDemoProject } from '../utils/samplePresets';
 
 describe('QA.md Verification Suite', () => {
@@ -476,5 +476,27 @@ describe('QA.md Verification Suite', () => {
     for (const s of msSlots) {
       expect(hsSlots.has(s)).toBe(false);
     }
+  });
+
+  it('6.6 CSV Export -> Import round-trip restores placed cards, courseLabel, locks, and double periods', () => {
+    const proj = createSmallDemoProject();
+    proj.subjects[0].name = '국어';
+    proj.lessons[0].courseLabel = 'Level A';
+    const solved = solveTimetable(proj, { mode: 'test' });
+    expect(solved.success).toBe(true);
+
+    const fullProj = { ...proj, cards: solved.cards };
+    fullProj.cards[0].isLocked = true;
+
+    const csv = exportTimetableToCsv(fullProj);
+    const emptyBase = { ...createSmallDemoProject(), lessons: [], cards: [] };
+    emptyBase.subjects[0].name = '국어';
+
+    const restored = importProjectFromCsv(csv, emptyBase);
+    expect(restored.cards.length).toBe(fullProj.cards.length);
+    expect(restored.cards.every((c) => c.day !== null && c.period !== null)).toBe(true);
+    expect(restored.lessons.some((l) => l.courseLabel === 'Level A')).toBe(true);
+    expect(restored.lessons.some((l) => l.length === 2)).toBe(true);
+    expect(restored.cards.some((c) => c.isLocked)).toBe(true);
   });
 });

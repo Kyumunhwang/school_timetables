@@ -28,6 +28,7 @@ import manualMarkdown from '../../USER_MANUAL.md?raw';
 import { useTimetableStore } from '../store/useTimetableStore';
 import {
   exportTimetableToCsv,
+  importProjectFromCsv,
   parseProjectFromJson,
   serializeProjectToJson,
   triggerFileDownload,
@@ -53,6 +54,7 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
   onPrint,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const csvInputRef = useRef<HTMLInputElement>(null);
   const printMenuRef = useRef<HTMLDivElement>(null);
   const [showPrintMenu, setShowPrintMenu] = useState(false);
 
@@ -100,6 +102,22 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
     triggerFileDownload('timetable-project.json', json, 'application/json;charset=utf-8');
   };
 
+  const handleImportCsv = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const imported = importProjectFromCsv(String(reader.result), project);
+        loadProject(imported);
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'Failed to import CSV file.');
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+    e.target.value = '';
+  };
+
   const handleExportCsv = () => {
     const csv = exportTimetableToCsv(project);
     triggerFileDownload('timetable-export.csv', csv, 'text/csv;charset=utf-8');
@@ -113,6 +131,13 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
         accept=".json,application/json"
         style={{ display: 'none' }}
         onChange={handleOpenJson}
+      />
+      <input
+        ref={csvInputRef}
+        type="file"
+        accept=".csv,text/csv"
+        style={{ display: 'none' }}
+        onChange={handleImportCsv}
       />
 
       {/* File Group */}
@@ -151,6 +176,13 @@ export const TopRibbon: React.FC<TopRibbonProps> = ({
           </button>
           <button className="btn" title="Export CSV (Excel UTF-8 BOM)" onClick={handleExportCsv}>
             <Upload size={14} /> CSV
+          </button>
+          <button
+            className="btn"
+            title="Import Timetable from CSV File"
+            onClick={() => csvInputRef.current?.click()}
+          >
+            <FolderOpen size={14} /> Import CSV
           </button>
           <div className="print-dropdown-wrapper" ref={printMenuRef}>
             <button
