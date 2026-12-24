@@ -41,6 +41,9 @@ export const EntityModals: React.FC = () => {
   const [subjShort, setSubjShort] = useState('');
   const [subjColor, setSubjColor] = useState<string>(SUBJECT_COLOR_PALETTE[0]);
   const [subjMorning, setSubjMorning] = useState(false);
+  const [colorPickerTargetId, setColorPickerTargetId] = useState<string | null>(null); // '__new__' or subject.id
+  const [unifyTeacherId, setUnifyTeacherId] = useState('');
+  const [unifyTeacherColor, setUnifyTeacherColor] = useState<string>(SUBJECT_COLOR_PALETTE[0]);
 
   const [clsName, setClsName] = useState('');
   const [clsShort, setClsShort] = useState('');
@@ -81,6 +84,7 @@ export const EntityModals: React.FC = () => {
   const closeModal = () => {
     setSelectedTimeOffId(null);
     setAssigningTeacherId(null);
+    setColorPickerTargetId(null);
     setWarningMsg(null);
     setInfoMsg(null);
     setActiveModal(null);
@@ -299,12 +303,27 @@ export const EntityModals: React.FC = () => {
                   value={subjShort}
                   onChange={(e) => setSubjShort(e.target.value)}
                 />
-                <input
-                  type="color"
-                  value={subjColor}
-                  onChange={(e) => setSubjColor(e.target.value)}
-                  title="Subject Color"
-                />
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: '4px 8px' }}
+                  onClick={() =>
+                    setColorPickerTargetId((prev) => (prev === '__new__' ? null : '__new__'))
+                  }
+                  title="Pick color from existing subjects, teachers, or palette"
+                >
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      width: '14px',
+                      height: '14px',
+                      borderRadius: '3px',
+                      backgroundColor: subjColor,
+                      border: '1px solid rgba(0,0,0,0.2)',
+                    }}
+                  />
+                  Color
+                </button>
                 <label style={{ fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}>
                   <input
                     type="checkbox"
@@ -339,6 +358,259 @@ export const EntityModals: React.FC = () => {
                 </button>
               </div>
 
+              {/* Unify all subjects of a teacher to one color */}
+              {project.teachers.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: '8px',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    marginBottom: '12px',
+                    padding: '8px 10px',
+                    background: '#f8fafc',
+                    border: '1px solid #cbd5e1',
+                    borderRadius: '6px',
+                    fontSize: '12px',
+                  }}
+                >
+                  <strong>Unify Color by Teacher:</strong>
+                  <select
+                    className="select"
+                    value={unifyTeacherId || project.teachers[0]?.id || ''}
+                    onChange={(e) => {
+                      const tid = e.target.value;
+                      setUnifyTeacherId(tid);
+                      const teacher = project.teachers.find((t) => t.id === tid);
+                      const firstSubjId =
+                        teacher?.assignments?.[0]?.subjectId ?? teacher?.subjectIds[0];
+                      const firstSubj = project.subjects.find((s) => s.id === firstSubjId);
+                      if (firstSubj) setUnifyTeacherColor(firstSubj.color);
+                    }}
+                  >
+                    {project.teachers.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.short})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="color"
+                    value={unifyTeacherColor}
+                    onChange={(e) => setUnifyTeacherColor(e.target.value)}
+                    title="Pick unified color for this teacher"
+                  />
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      const tid = unifyTeacherId || project.teachers[0]?.id;
+                      const teacher = project.teachers.find((t) => t.id === tid);
+                      if (!teacher) return;
+                      const relatedSubjIds = new Set<string>([
+                        ...teacher.subjectIds,
+                        ...(teacher.assignments ?? []).map((a) => a.subjectId),
+                        ...project.lessons
+                          .filter((l) => l.teacherIds.includes(teacher.id))
+                          .map((l) => l.subjectId),
+                      ]);
+                      if (relatedSubjIds.size === 0) {
+                        setWarningMsg(`${teacher.name} has no assigned subjects or lessons yet.`);
+                        return;
+                      }
+                      setWarningMsg(null);
+                      let updatedCount = 0;
+                      for (const s of project.subjects) {
+                        if (relatedSubjIds.has(s.id)) {
+                          upsertSubject({ ...s, color: unifyTeacherColor });
+                          updatedCount++;
+                        }
+                      }
+                      setInfoMsg(
+                        `Applied ${unifyTeacherColor} to ${updatedCount} subject(s) taught by ${teacher.name}.`
+                      );
+                    }}
+                  >
+                    Apply to Teacher&apos;s Subjects
+                  </button>
+                </div>
+              )}
+
+              {/* Subject / Teacher Color Swatch Picker Panel */}
+              {colorPickerTargetId &&
+                (() => {
+                  const targetSubj =
+                    colorPickerTargetId === '__new__'
+                      ? null
+                      : project.subjects.find((x) => x.id === colorPickerTargetId) ?? null;
+                  if (colorPickerTargetId !== '__new__' && !targetSubj) return null;
+
+                  const currentColor = targetSubj ? targetSubj.color : subjColor;
+                  const applyPickedColor = (hex: string) => {
+                    if (targetSubj) {
+                      upsertSubject({ ...targetSubj, color: hex });
+                    } else {
+                      setSubjColor(hex);
+                    }
+                  };
+
+                  return (
+                    <div
+                      style={{
+                        marginBottom: '12px',
+                        padding: '10px',
+                        background: '#eff6ff',
+                        border: '1px solid #93c5fd',
+                        borderRadius: '6px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong style={{ fontSize: '12.5px' }}>
+                          Color Picker:{' '}
+                          {targetSubj ? `${targetSubj.name} (${targetSubj.short})` : 'New Subject'}
+                        </strong>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <label style={{ fontSize: '11.5px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            Custom:
+                            <input
+                              type="color"
+                              value={currentColor}
+                              onChange={(e) => applyPickedColor(e.target.value)}
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ padding: '2px 6px' }}
+                            onClick={() => setColorPickerTargetId(null)}
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Existing Subject Colors */}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                        <span style={{ fontSize: '11px', fontWeight: 600, color: '#1e3a8a' }}>
+                          Existing Subjects:
+                        </span>
+                        {project.subjects.map((subjItem) => (
+                          <button
+                            key={subjItem.id}
+                            type="button"
+                            onClick={() => applyPickedColor(subjItem.color)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '2px 7px',
+                              borderRadius: '4px',
+                              border:
+                                currentColor.toLowerCase() === subjItem.color.toLowerCase()
+                                  ? '2px solid #0f172a'
+                                  : '1px solid #cbd5e1',
+                              background: '#ffffff',
+                              fontSize: '11px',
+                              cursor: 'pointer',
+                            }}
+                            title={`Use ${subjItem.name} color (${subjItem.color})`}
+                          >
+                            <span
+                              style={{
+                                width: '11px',
+                                height: '11px',
+                                borderRadius: '2px',
+                                backgroundColor: subjItem.color,
+                                display: 'inline-block',
+                              }}
+                            />
+                            {subjItem.short}
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Teacher Colors */}
+                      {project.teachers.length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                          <span style={{ fontSize: '11px', fontWeight: 600, color: '#1e3a8a' }}>
+                            By Teacher:
+                          </span>
+                          {project.teachers.map((t) => {
+                            const tSubjId =
+                              t.assignments?.[0]?.subjectId ??
+                              t.subjectIds[0] ??
+                              project.lessons.find((l) => l.teacherIds.includes(t.id))?.subjectId;
+                            const tSubj = project.subjects.find((s) => s.id === tSubjId);
+                            if (!tSubj) return null;
+                            return (
+                              <button
+                                key={t.id}
+                                type="button"
+                                onClick={() => applyPickedColor(tSubj.color)}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  padding: '2px 7px',
+                                  borderRadius: '4px',
+                                  border:
+                                    currentColor.toLowerCase() === tSubj.color.toLowerCase()
+                                      ? '2px solid #0f172a'
+                                      : '1px solid #cbd5e1',
+                                  background: '#ffffff',
+                                  fontSize: '11px',
+                                  cursor: 'pointer',
+                                }}
+                                title={`Copy ${t.name}'s ${tSubj.short} color (${tSubj.color})`}
+                              >
+                                <span
+                                  style={{
+                                    width: '11px',
+                                    height: '11px',
+                                    borderRadius: '2px',
+                                    backgroundColor: tSubj.color,
+                                    display: 'inline-block',
+                                  }}
+                                />
+                                {t.short} ({tSubj.short})
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Standard Palette */}
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '5px', alignItems: 'center' }}>
+                        <span style={{ fontSize: '11px', fontWeight: 600, color: '#1e3a8a' }}>
+                          Palette:
+                        </span>
+                        {SUBJECT_COLOR_PALETTE.map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            onClick={() => applyPickedColor(hex)}
+                            style={{
+                              width: '20px',
+                              height: '20px',
+                              borderRadius: '4px',
+                              backgroundColor: hex,
+                              border:
+                                currentColor.toLowerCase() === hex.toLowerCase()
+                                  ? '2px solid #0f172a'
+                                  : '1px solid rgba(0,0,0,0.2)',
+                              cursor: 'pointer',
+                            }}
+                            title={hex}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+
               <table className="data-table">
                 <thead>
                   <tr>
@@ -354,14 +626,61 @@ export const EntityModals: React.FC = () => {
                   {project.subjects.map((s) => (
                     <tr key={s.id}>
                       <td>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: '3px 7px' }}
+                          onClick={() =>
+                            setColorPickerTargetId((prev) => (prev === s.id ? null : s.id))
+                          }
+                          title="Open Subject/Teacher Color Picker"
+                        >
+                          <span
+                            style={{
+                              display: 'inline-block',
+                              width: '16px',
+                              height: '14px',
+                              borderRadius: '3px',
+                              backgroundColor: s.color,
+                              border: '1px solid rgba(0,0,0,0.2)',
+                            }}
+                          />
+                        </button>
+                      </td>
+                      <td>
                         <input
-                          type="color"
-                          value={s.color}
-                          onChange={(e) => upsertSubject({ ...s, color: e.target.value })}
+                          className="input"
+                          style={{ width: '100%', minWidth: '130px' }}
+                          value={s.name}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const dup = project.subjects.some(
+                              (x) =>
+                                x.id !== s.id &&
+                                x.name.trim().toLowerCase() === val.trim().toLowerCase()
+                            );
+                            setWarningMsg(dup ? `Duplicate subject name "${val}"` : null);
+                            upsertSubject({ ...s, name: val });
+                          }}
                         />
                       </td>
-                      <td>{s.name}</td>
-                      <td><strong>{s.short}</strong></td>
+                      <td>
+                        <input
+                          className="input"
+                          style={{ width: '75px', fontWeight: 700 }}
+                          value={s.short}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const dup = project.subjects.some(
+                              (x) =>
+                                x.id !== s.id &&
+                                x.short.trim().toLowerCase() === val.trim().toLowerCase()
+                            );
+                            setWarningMsg(dup ? `Duplicate short code "${val}"` : null);
+                            upsertSubject({ ...s, short: val });
+                          }}
+                        />
+                      </td>
                       <td>
                         <input
                           className="input"
